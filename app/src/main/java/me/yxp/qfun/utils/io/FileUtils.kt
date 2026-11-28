@@ -89,7 +89,7 @@ object FileUtils {
 
         return runCatching {
             ZipOutputStream(destZip.outputStream().buffered()).use { zos ->
-                val baseDir = if (src.isDirectory) src.parentFile else src.parentFile
+                val baseDir = src.parentFile
                 src.walkTopDown().forEach { file ->
                     if (file.isFile) {
                         val relativePath = file.relativeTo(baseDir ?: file).path
@@ -114,11 +114,20 @@ object FileUtils {
         ensureDir(destDir)
 
         return runCatching {
+            val destCanonicalPath = destDir.canonicalPath
+            val destCanonicalPrefix = if (destCanonicalPath.endsWith(File.separator)) {
+                destCanonicalPath
+            } else {
+                destCanonicalPath + File.separator
+            }
             ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
                     val newFile = File(destDir, entry.name)
-                    if (!newFile.canonicalPath.startsWith(destDir.canonicalPath)) {
+                    val entryCanonicalPath = newFile.canonicalPath
+                    if (entryCanonicalPath != destCanonicalPath &&
+                        !entryCanonicalPath.startsWith(destCanonicalPrefix)
+                    ) {
                         throw SecurityException("Zip Slip vulnerability detected: ${entry.name}")
                     }
                     if (entry.isDirectory) {
