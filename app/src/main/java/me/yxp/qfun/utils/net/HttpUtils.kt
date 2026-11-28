@@ -138,37 +138,41 @@ object HttpUtils {
     ): String {
         val boundary = "----WebKitFormBoundary${System.currentTimeMillis()}"
         val connection = URL(urlString).openConnection() as HttpURLConnection
-        connection.apply {
-            requestMethod = "POST"
-            connectTimeout = CONNECT_TIMEOUT
-            readTimeout = READ_TIMEOUT
-            setRequestProperty("User-Agent", USER_AGENT)
-            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            setRequestProperty("Accept", "application/json")
-            doOutput = true
-            doInput = true
-        }
-        connection.outputStream.use { os ->
-            params.forEach { (key, value) ->
-                os.write("--$boundary\r\n".toByteArray())
-                os.write("Content-Disposition: form-data; name=\"$key\"\r\n".toByteArray())
-                os.write("\r\n".toByteArray())
-                os.write("$value\r\n".toByteArray())
+        try {
+            connection.apply {
+                requestMethod = "POST"
+                connectTimeout = CONNECT_TIMEOUT
+                readTimeout = READ_TIMEOUT
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                setRequestProperty("Accept", "application/json")
+                doOutput = true
+                doInput = true
             }
-            os.write("--$boundary\r\n".toByteArray())
-            os.write("Content-Disposition: form-data; name=\"$fileFieldName\"; filename=\"${file.name}\"\r\n".toByteArray())
-            os.write("Content-Type: application/zip\r\n".toByteArray())
-            os.write("\r\n".toByteArray())
-            file.inputStream().use { fis -> fis.copyTo(os) }
-            os.write("\r\n".toByteArray())
-            os.write("--$boundary--\r\n".toByteArray())
-            os.flush()
+            connection.outputStream.use { os ->
+                params.forEach { (key, value) ->
+                    os.write("--$boundary\r\n".toByteArray())
+                    os.write("Content-Disposition: form-data; name=\"$key\"\r\n".toByteArray())
+                    os.write("\r\n".toByteArray())
+                    os.write("$value\r\n".toByteArray())
+                }
+                os.write("--$boundary\r\n".toByteArray())
+                os.write("Content-Disposition: form-data; name=\"$fileFieldName\"; filename=\"${file.name}\"\r\n".toByteArray())
+                os.write("Content-Type: application/zip\r\n".toByteArray())
+                os.write("\r\n".toByteArray())
+                file.inputStream().use { fis -> fis.copyTo(os) }
+                os.write("\r\n".toByteArray())
+                os.write("--$boundary--\r\n".toByteArray())
+                os.flush()
+            }
+            val responseCode = connection.responseCode
+            val stream =
+                if (responseCode in 200..299) connection.inputStream else connection.errorStream
+            return stream?.bufferedReader()?.use { it.readText() }
+                ?: "{\"success\":false,\"message\":\"请求失败: $responseCode\"}"
+        } finally {
+            connection.disconnect()
         }
-        val responseCode = connection.responseCode
-        val stream =
-            if (responseCode in 200..299) connection.inputStream else connection.errorStream
-        return stream?.bufferedReader()?.use { it.readText() }
-            ?: "{\"success\":false,\"message\":\"请求失败: $responseCode\"}"
     }
 
     @Throws(Exception::class)
