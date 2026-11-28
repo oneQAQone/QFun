@@ -10,14 +10,17 @@ import me.yxp.qfun.utils.io.FileUtils
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.QQCurrentEnv
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object LogUtils {
 
     private const val TAG = "QFun"
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+    private val dateFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+
+    private fun formatNow(): String = LocalDateTime.now().format(dateFormatter)
 
     fun d(msg: String) {
         FileUtils.writeText(File(QQCurrentEnv.currentDir, "log.txt"), "$msg\n", true)
@@ -39,7 +42,7 @@ object LogUtils {
         val engine = HookEngineManager.engine
         return """
                 === Environment Information ===
-                Record Time: ${dateFormat.format(Date())}
+                Record Time: ${formatNow()}
 
                 --- Device Information ---
                 Brand: ${Build.BRAND}
@@ -83,7 +86,7 @@ object LogUtils {
     private fun saveCrashLog(tag: String, content: String) {
         val dir = QQCurrentEnv.currentDir
         ModuleScope.launchIO("WriteLog") {
-            val time = dateFormat.format(Date())
+            val time = formatNow()
             val logContent = "\n=== $time [$tag] ===\n$content\n"
             val file = File("${dir}log", "error_log.txt")
             FileUtils.writeText(file, logContent, true)
