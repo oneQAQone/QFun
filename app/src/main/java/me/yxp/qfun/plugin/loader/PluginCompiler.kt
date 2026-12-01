@@ -30,7 +30,8 @@ class PluginCompiler(val info: PluginInfo) {
 
     private val api = PluginMethod(this)
     val callback = PluginCallback(this)
-    val loader = FixClassLoader()
+    var loader = FixClassLoader()
+        private set
 
     @Synchronized
     fun start() {
@@ -44,6 +45,7 @@ class PluginCompiler(val info: PluginInfo) {
         if (!scriptFile.exists()) throw IllegalStateException("main.java not found")
 
         try {
+            loader = FixClassLoader()
             interpreter = Interpreter()
 
             interpreter.apply {
@@ -64,7 +66,7 @@ class PluginCompiler(val info: PluginInfo) {
             registerCallbacks()
             info.isRunning = true
         } catch (e: Exception) {
-            stop(false)
+            cleanup()
             throw e
         }
     }
@@ -81,6 +83,10 @@ class PluginCompiler(val info: PluginInfo) {
             }
         }
 
+        cleanup()
+    }
+
+    private fun cleanup() {
         try {
             registedActivitys.forEach {
                 DynamicActivityRegistry.unregister(it)
