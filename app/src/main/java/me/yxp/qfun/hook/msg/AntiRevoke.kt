@@ -17,6 +17,7 @@ import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.hook.api.AIOViewUpdateListener
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
 import me.yxp.qfun.loader.hookapi.HookParam
+import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.plugin.bean.MsgData
 import me.yxp.qfun.utils.hook.hookBefore
 import me.yxp.qfun.utils.io.ObjectStore
@@ -27,7 +28,6 @@ import me.yxp.qfun.utils.qq.NtGrayTipJsonBuilder
 import me.yxp.qfun.utils.qq.QQCurrentEnv
 import me.yxp.qfun.utils.qq.TroopTool
 import me.yxp.qfun.utils.reflect.findMethod
-import top.artmoe.inao.entries.InfoSyncPushOuterClass
 import top.artmoe.inao.entries.MsgPushOuterClass
 import top.artmoe.inao.entries.QQMessageOuterClass
 import java.util.concurrent.ConcurrentHashMap
@@ -65,6 +65,14 @@ object AntiRevoke : BaseSwitchHookItem(), AIOViewUpdateListener {
 
     override fun onHook() {
         initData()
+
+        try {
+            val installed = nativeInstallRecallHook(HostInfo.versionCode)
+            LogUtils.d("AntiRevoke native hook installed=$installed version=${HostInfo.versionCode}")
+        } catch (t: Throwable) {
+            LogUtils.e(this, t)
+        }
+
         IQQNTWrapperSession.CppProxy::class.java
             .findMethod {
                 name = "onMsfPush"
@@ -74,10 +82,6 @@ object AntiRevoke : BaseSwitchHookItem(), AIOViewUpdateListener {
 
                 try {
                     when (cmd) {
-                        "trpc.msg.register_proxy.RegisterProxy.InfoSyncPush" -> {
-                            handleInfoSyncPush(protoBuf, param)
-                        }
-
                         "trpc.msg.olpush.OlPushService.MsgPush" -> {
                             handleMsgPush(protoBuf, param)
                         }
@@ -122,42 +126,6 @@ object AntiRevoke : BaseSwitchHookItem(), AIOViewUpdateListener {
         }
     }
 
-    private fun handleInfoSyncPush(protoBuf: ByteArray, param: HookParam) {
-        val infoSyncPush = InfoSyncPushOuterClass.InfoSyncPush.parseFrom(protoBuf)
-        if (!infoSyncPush.hasSyncRecallContent()) return
-
-        val syncRecallContent = infoSyncPush.syncRecallContent
-        val syncInfoBodyList = syncRecallContent.syncInfoBodyList
-
-        var modified = false
-        val newSyncRecallBuilder = syncRecallContent.toBuilder()
-
-        for (i in syncInfoBodyList.indices) {
-            val syncInfoBody = syncInfoBodyList[i]
-            val msgList = syncInfoBody.msgList
-
-            val hasRecall = msgList.any { msg ->
-                val content = msg.messageContentInfo
-                (content.msgType == 732 && content.msgSubType == 17) ||
-                        (content.msgType == 528 && content.msgSubType == 138)
-            }
-
-            if (hasRecall) {
-
-                val newBody = syncInfoBody.toBuilder().clearMsg().build()
-                newSyncRecallBuilder.setSyncInfoBody(i, newBody)
-                modified = true
-            }
-        }
-
-        if (modified) {
-            val newInfoSyncPush = infoSyncPush.toBuilder()
-                .setSyncRecallContent(newSyncRecallBuilder)
-                .build()
-            param.args[1] = newInfoSyncPush.toByteArray()
-        }
-    }
-
     private fun handleMsgPush(protoBuf: ByteArray, param: HookParam) {
         val msgPush = MsgPushOuterClass.MsgPush.parseFrom(protoBuf)
         val qqMessage = msgPush.qqMessage
@@ -195,8 +163,6 @@ object AntiRevoke : BaseSwitchHookItem(), AIOViewUpdateListener {
         if (operatorUid == selfUid) return
 
         recordRevoke(groupPeerId, msgSeq)
-
-        param.args[1] = ByteArray(0)
 
         ModuleScope.launchIO(name) {
             val operatorName =
@@ -258,7 +224,6 @@ object AntiRevoke : BaseSwitchHookItem(), AIOViewUpdateListener {
         if (operatorUid == selfUid) return
 
         recordRevoke(operatorUid, msgSeq)
-        param.args[1] = ByteArray(0)
 
         ModuleScope.launchIO(name) {
             val builder = NtGrayTipJsonBuilder()
@@ -287,5 +252,12 @@ object AntiRevoke : BaseSwitchHookItem(), AIOViewUpdateListener {
         retractMessageMap.computeIfAbsent(peerId) { ArrayList() }
             .add(seq.toString())
         saveData()
+    }
+
+    private external fun nativeInstallRecallHook(versionCode: Long): Boolean
+
+    init {
+        runCatching { System.loadLibrary("qfun_recall") }
+            .onFailure { LogUtils.e("AntiRevoke", it) }
     }
 }

@@ -108,3 +108,20 @@ target_link_options(qfun_zygisk PRIVATE
     "-Wl,--exclude-libs,ALL"
     "-Wl,-z,max-page-size=16384"
 )
+
+# Xposed 模式使用的独立 JNI 库：只含防撤回 native hook，不依赖 zygisk/LSPlant
+add_library(qfun_recall SHARED
+    recall_hook.cpp
+    recall_jni.cpp
+)
+target_include_directories(qfun_recall PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(qfun_recall PRIVATE
+    cxx::cxx
+    dobby::dobby
+    log
+)
+target_link_options(qfun_recall PRIVATE
+    "-Wl,--gc-sections"
+    "-Wl,--strip-all"
+    "-Wl,-z,max-page-size=16384"
+)
