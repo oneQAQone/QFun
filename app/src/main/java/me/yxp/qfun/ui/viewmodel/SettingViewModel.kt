@@ -18,6 +18,7 @@ import me.yxp.qfun.hook.MainHook
 import me.yxp.qfun.hook.base.BaseClickableHookItem
 import me.yxp.qfun.ui.pages.settings.CategoryData
 import me.yxp.qfun.ui.pages.settings.FunctionData
+import me.yxp.qfun.utils.dexkit.DexKitFinder
 import me.yxp.qfun.utils.io.BackupManager
 import me.yxp.qfun.utils.net.HttpUtils
 import me.yxp.qfun.utils.net.SocialConfigManager
@@ -148,6 +149,16 @@ class SettingViewModel : ViewModel() {
                     PluginEntryConfig.KEY,
                     showSwitch = false
                 )
+                items += FunctionData(
+                    DexKitFinder.KEY,
+                    "查找方法",
+                    "重新查找 DexKit 方法缓存，宿主升级后需手动触发",
+                    false,
+                    true,
+                    true,
+                    DexKitFinder.KEY,
+                    showSwitch = false
+                )
             }
             if (items.isNotEmpty()) CategoryData(category, items) else null
         }
@@ -164,6 +175,10 @@ class SettingViewModel : ViewModel() {
     fun handleFunctionClick(id: String) {
         if (id == PluginEntryConfig.KEY) {
             activeConfigKey = id
+            return
+        }
+        if (id == DexKitFinder.KEY) {
+            DexKitFinder.doFindManually()
             return
         }
         allHookItems.find { it.name == id }?.let { item ->

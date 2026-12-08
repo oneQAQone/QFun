@@ -19,7 +19,10 @@ import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.json.MessageTool
 import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.AppRestartUtils
+import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.MsgTool
+import me.yxp.qfun.utils.qq.QQCurrentEnv
+import me.yxp.qfun.utils.qq.Toasts
 import me.yxp.qfun.utils.reflect.TAG
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindClass
@@ -29,11 +32,23 @@ import java.lang.reflect.Method
 
 object DexKitFinder {
 
+    const val KEY = "dexkit_find"
+
     private var progressText by mutableStateOf("准备开始查找...")
 
     fun doFind() {
         System.loadLibrary("dexkit")
         showFindDialog()
+    }
+
+    fun doFindManually() {
+        System.loadLibrary("dexkit")
+        val activity = QQCurrentEnv.activity ?: run {
+            Toasts.qqToast(1, "未找到前台界面，请稍后重试")
+            return
+        }
+        showProgressDialog(activity)
+        startFind(activity)
     }
 
     @Suppress("DEPRECATION")
@@ -42,26 +57,28 @@ object DexKitFinder {
             .getDeclaredMethod("doOnCreate", Bundle::class.java)
             .hookAfter {
                 val context = it.thisObject as Context
-
-                QFunCenterDialog(context) {
-                    CenterDialogContainerNoButton(title = "查找方法中") {
-                        val colors = QFunTheme.colors
-                        Text(
-                            text = progressText,
-                            fontSize = 15.sp,
-                            color = colors.textSecondary,
-                            lineHeight = 22.sp,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }.apply {
-                    setCanceledOnTouchOutside(false)
-                    setCancelable(false)
-                    show()
-                }
-
+                showProgressDialog(context)
                 startFind(context)
             }
+    }
+
+    private fun showProgressDialog(context: Context) {
+        QFunCenterDialog(context) {
+            CenterDialogContainerNoButton(title = "查找方法中") {
+                val colors = QFunTheme.colors
+                Text(
+                    text = progressText,
+                    fontSize = 15.sp,
+                    color = colors.textSecondary,
+                    lineHeight = 22.sp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }.apply {
+            setCanceledOnTouchOutside(false)
+            setCancelable(false)
+            show()
+        }
     }
 
     private fun startFind(context: Context) {
@@ -72,7 +89,7 @@ object DexKitFinder {
                 add(MessageTool)
             }
 
-            val sourceDir = context.applicationInfo.sourceDir
+            val sourceDir = HostInfo.hostContext.applicationInfo.sourceDir
             DexKitBridge.create(sourceDir).use { bridge ->
                 tasks.forEach { task ->
                     runCatching {
