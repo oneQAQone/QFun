@@ -2,17 +2,23 @@ package me.yxp.qfun.hook.chat
 
 import android.annotation.SuppressLint
 import android.net.Uri
-import android.text.Editable
 import android.text.Spannable
 import android.text.SpannableStringBuilder
-import android.text.TextWatcher
 import android.text.style.ImageSpan
 import android.widget.EditText
 import com.tencent.input.base.mvicompat.DelegateMediator
 import com.tencent.mobileqq.aio.input.reply.InputReplyUIState
+import com.tencent.mobileqq.data.MarkFaceMessage
+import com.tencent.mobileqq.emoticon.data.MarketFaceStorageUtil
+import com.tencent.mobileqq.emoticonview.PicEmoticonInfo
+import com.tencent.mobileqq.utils.SecurityUtile
+import com.tencent.qqnt.emotion.api.IEmojiManagerService
+import com.tencent.qqnt.emotion.api.IEmoticonManagerService
+import com.tencent.qqnt.kernel.nativeinterface.MarketFaceElement
 import com.tencent.qqnt.kernel.nativeinterface.MsgElement
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
+import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.hook.api.SendMsgListener
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
 import me.yxp.qfun.utils.dexkit.DexKitTask
@@ -21,9 +27,12 @@ import me.yxp.qfun.utils.hook.hookReplace
 import me.yxp.qfun.utils.hook.invokeOriginal
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.QQCurrentEnv
+import me.yxp.qfun.utils.qq.runtime
+import me.yxp.qfun.utils.reflect.TAG
 import me.yxp.qfun.utils.reflect.findMethod
 import me.yxp.qfun.utils.reflect.instance
 import org.luckypray.dexkit.query.FindClass
+import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.base.BaseMatcher
 import java.io.File
 import java.lang.reflect.Method
@@ -33,7 +42,7 @@ import java.lang.reflect.Method
     "当输入框有任意内容时，点击表情会暂存在输入框中与其他消息混合发送",
     HookCategory.CHAT
 )
-object MixedEmoAndText : BaseSwitchHookItem(), SendMsgListener, DexKitTask {
+object MixedEmoAndText : BaseSwitchHookItem(), DexKitTask, SendMsgListener {
 
     private lateinit var sendPicEmotion: Method
 
@@ -41,34 +50,14 @@ object MixedEmoAndText : BaseSwitchHookItem(), SendMsgListener, DexKitTask {
 
     private lateinit var handleUIState: Method
 
+    private lateinit var converter: Any
+
+    private lateinit var convert: Method
+
     private var isReplying = false
 
-    override fun onSend(elements: ArrayList<MsgElement>) {
-        if (elements.isEmpty()) return
-
-        if (elements.any { it.textElement != null }) return
-
-        if (elements.any { it.replyElement != null }) return
-
-        val edit = getInputEdit() ?: return
-        if (!isReplying && edit.text.isNullOrEmpty()) return
-
-        val paths = elements.mapNotNull { element ->
-            element.picElement?.sourcePath
-                ?: element.marketFaceElement?.let { it.staticFacePath ?: it.dynamicFacePath }
-        }.filter { it.isNotEmpty() && File(it).exists() }
-
-        if (paths.isEmpty()) return
-
-        val spans = paths.mapNotNull { createImageSpan(it) }
-        if (spans.isEmpty()) return
-
-        insertAtCursor(edit, spans)
-        elements.clear()
-    }
-
     override fun onInit(): Boolean {
-        sendPicEmotion = requireClass("emotionPanel").findMethod {
+        sendPicEmotion = requireClass("EmotionPanel").findMethod {
             paramTypes(string, int, string, null, string)
         }
         createImageSpan = requireClass("ImageUtils").findMethod {
@@ -78,6 +67,8 @@ object MixedEmoAndText : BaseSwitchHookItem(), SendMsgListener, DexKitTask {
             returnType = void
             paramTypes(obj)
         }
+        convert = requireMethod("convert")
+        converter = convert.declaringClass.instance!!
         return super.onInit()
     }
 
@@ -96,9 +87,74 @@ object MixedEmoAndText : BaseSwitchHookItem(), SendMsgListener, DexKitTask {
             val edit = getInputEdit() ?: return@hookReplace param.invokeOriginal()
             if (!isReplying && edit.text.isNullOrEmpty()) return@hookReplace param.invokeOriginal()
             val span = createImageSpan(path) ?: return@hookReplace param.invokeOriginal()
-            insertAtCursor(edit, listOf(span))
+            insertAtCursor(edit, span)
             null
         }
+    }
+
+    override fun onSend(elements: ArrayList<MsgElement>) {
+        val edit = getInputEdit() ?: return
+        if (!isReplying && edit.text.isNullOrEmpty()) return
+
+        if (elements.any {
+                it.replyElement != null ||
+                        it.textElement != null ||
+                        it.faceElement != null
+            }) return
+
+        if (elements.size != 1) return
+        val element = elements[0]
+        if (element.marketFaceElement == null && element.picElement == null) return
+
+        elements.clear()
+        insertElementSpan(edit, element)
+    }
+
+    private fun insertElementSpan(edit: EditText, element: MsgElement) {
+        ModuleScope.launchIO(TAG) {
+            val path = when {
+                element.picElement != null -> element.picElement.sourcePath
+                element.marketFaceElement != null -> saveMarketFace(element.marketFaceElement)?.absolutePath
+                else -> null
+            } ?: return@launchIO
+
+            ModuleScope.launchMain {
+                createImageSpan(path)?.let { insertAtCursor(edit, it) }
+            }
+        }
+    }
+
+    private fun saveMarketFace(element: MarketFaceElement): File? {
+        val epId = element.emojiPackageId.toString()
+        val eId = element.emojiId.lowercase()
+        val base = MarketFaceStorageUtil.getEmoticonImagePath(epId, eId)
+
+        val src = locateMarketFace(base) ?: run {
+            if (!downloadMarketFace(element)) return null
+            locateMarketFace(base) ?: return null
+        }
+
+        val data = src.readBytes()
+        SecurityUtile.xorInLimit(data, 0, data.size, 0L, 200)
+
+        return File.createTempFile("mf_${epId}_", "_$eId", HostInfo.hostContext.cacheDir)
+            .apply { deleteOnExit() }
+            .apply { writeBytes(data) }
+    }
+
+    private fun locateMarketFace(base: String): File? =
+        File(base).takeIf { it.isFile } ?: File("${base}_apng").takeIf { it.isFile }
+
+    private fun downloadMarketFace(element: MarketFaceElement): Boolean {
+        val message = convert.invoke(converter, element) as? MarkFaceMessage ?: return false
+
+        val service = runtime<IEmoticonManagerService>()
+        val info = service.syncGetEmoticonInfo(message) as? PicEmoticonInfo ?: return false
+        val em = info.emoticon
+
+        val mask = 4 or (if (em.isAPNG) 32 else 0)
+
+        return runtime<IEmojiManagerService>().downloadAIOEmoticon(em, mask)
     }
 
     private fun createImageSpan(localPath: String): SpannableStringBuilder? {
@@ -113,41 +169,16 @@ object MixedEmoAndText : BaseSwitchHookItem(), SendMsgListener, DexKitTask {
             false
         ) as? ImageSpan ?: return null
 
-        return SpannableStringBuilder("图片").apply {
-            setSpan(customSpan, 0, 2, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return SpannableStringBuilder("[图片]").apply {
+            setSpan(customSpan, 0, 4, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
-    private fun insertAtCursor(edit: EditText, spans: List<CharSequence>) {
-        val editable = edit.text
-        var position = edit.selectionStart.takeIf { it >= 0 }?.coerceIn(0, editable.length)
-            ?: editable.length
-        editable.getSpans(0, editable.length, ImageSpan::class.java).forEach { span ->
-            val start = editable.getSpanStart(span)
-            val end = editable.getSpanEnd(span)
-            if (position in (start + 1) until end) {
-                position = end
-            }
-        }
-        spans.forEach { span ->
-            editable.insert(position, span)
-            position += span.length
-        }
-        edit.setSelection(position.coerceAtMost(editable.length))
-        notifyTextWatchers(edit, editable)
-    }
-
-    private fun notifyTextWatchers(edit: EditText, editable: Editable) {
-        val field = android.widget.TextView::class.java.declaredFields.firstOrNull { f ->
-            f.isAccessible = true
-            val value = runCatching { f.get(edit) }.getOrNull()
-            value is List<*> && value.any { it is TextWatcher }
-        } ?: return
-        val listeners = runCatching { field.get(edit) as? List<*> }.getOrNull() ?: return
-        listeners.forEach { watcher ->
-            if (watcher is TextWatcher) {
-                runCatching { watcher.afterTextChanged(editable) }
-            }
+    private fun insertAtCursor(edit: EditText, text: CharSequence) {
+        edit.post {
+            val start = edit.selectionStart
+            val end = edit.selectionEnd
+            edit.text.replace(start, end, text)
         }
     }
 
@@ -155,7 +186,7 @@ object MixedEmoAndText : BaseSwitchHookItem(), SendMsgListener, DexKitTask {
     private fun getInputEdit() = runCatching {
         val activity = QQCurrentEnv.activity ?: return@runCatching null
         val id = activity.resources.getIdentifier("input", "id", HostInfo.packageName)
-        if (id != 0) activity.findViewById<EditText>(id) else null
+        activity.findViewById<EditText>(id)
     }.getOrNull()
 
     override fun getQueryMap(): Map<String, BaseMatcher> = mapOf(
@@ -165,10 +196,18 @@ object MixedEmoAndText : BaseSwitchHookItem(), SendMsgListener, DexKitTask {
                 usingStrings("sampleSize")
             }
         },
-        "emotionPanel" to FindClass().apply {
+        "EmotionPanel" to FindClass().apply {
             searchPackages("com.tencent.mobileqq.aio.panel.emoticon")
             matcher {
                 usingStrings("[sendPicEmotion] aioContext=")
+            }
+        },
+        "convert" to FindMethod().apply {
+            searchPackages("com.tencent.qqnt.emotion")
+            matcher {
+                usingStrings("ele")
+                returnType(MarkFaceMessage::class.java)
+                paramTypes(MarketFaceElement::class.java)
             }
         }
     )
