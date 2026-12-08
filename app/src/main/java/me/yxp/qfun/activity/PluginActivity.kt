@@ -4,11 +4,17 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import me.yxp.qfun.plugin.view.PluginEntryConfig
+import me.yxp.qfun.ui.components.dialogs.CenterDialog
 import me.yxp.qfun.ui.components.dialogs.ConfirmDialog
 import me.yxp.qfun.ui.core.theme.QFunTheme
 import me.yxp.qfun.ui.pages.plugin.PluginScreen
@@ -23,6 +29,7 @@ class PluginActivity : BaseComposeActivity() {
 
         setContent {
             val vm: PluginViewModel = viewModel()
+            var showPluginEntryDialog by remember { mutableStateOf(false) }
             val appMetrics = applicationContext.resources.displayMetrics
             val stableDensity = Density(
                 density = appMetrics.density,
@@ -51,6 +58,7 @@ class PluginActivity : BaseComposeActivity() {
                         onPluginUpload = vm::showUploadConfirm,
                         onPluginDownload = vm::downloadPlugin,
                         onPickIcon = ::openPickIcon,
+                        onPluginEntryClick = { showPluginEntryDialog = true },
                         showCreateDialog = vm.showCreateDialog,
                         onDismissCreateDialog = vm::dismissCreatePluginDialog,
                         onConfirmCreatePlugin = vm::createPlugin,
@@ -82,6 +90,13 @@ class PluginActivity : BaseComposeActivity() {
                         onDismiss = vm::dismissUploadDialog,
                         onConfirm = vm::confirmUpload
                     )
+
+                    CenterDialog(
+                        visible = showPluginEntryDialog,
+                        onDismiss = { showPluginEntryDialog = false }
+                    ) {
+                        PluginEntryConfig.Content(onDismiss = { showPluginEntryDialog = false })
+                    }
                 }
             }
         }

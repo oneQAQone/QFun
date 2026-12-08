@@ -84,6 +84,7 @@ fun SettingsScreen(
     onThemeToggle: () -> Unit,
     onImportConfig: () -> Unit,
     onExportConfig: () -> Unit,
+    onDexRefindClick: () -> Unit,
     onFunctionToggle: (String, Boolean) -> Unit,
     onFunctionClick: (String) -> Unit,
     onGithubClick: () -> Unit,
@@ -151,6 +152,11 @@ fun SettingsScreen(
                         "更新日志",
                         R.drawable.ic_update_log,
                         onUpdateLogClick
+                    ),
+                    TopBarMenuItem(
+                        "重新查找dex",
+                        R.drawable.ic_dex_refresh,
+                        onDexRefindClick
                     )
                 )
             )

@@ -56,6 +56,7 @@ class SettingActivity : BaseComposeActivity() {
                         onThemeToggle = ::toggleTheme,
                         onImportConfig = ::startImportConfig,
                         onExportConfig = ::startExportConfig,
+                        onDexRefindClick = { vm.findDexMethods(this) },
                         onFunctionToggle = vm::toggleFunction,
                         onFunctionClick = vm::handleFunctionClick,
                         onGithubClick = { openUrl(SocialConfigManager.githubRepo) },

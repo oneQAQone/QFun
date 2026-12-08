@@ -111,7 +111,7 @@ object PluginPlusPanelEntry : BaseApiHookItem<Listener>(), DexKitTask {
             val view = itemViewField.get(holder) as View
             if (view.tag === panelItem) {
                 view.setOnClickListener {
-                    if (PluginEntryConfig.mode == PluginEntryMode.PLUS_PANEL) {
+                    if (PluginEntryMode.PLUS_PANEL in PluginEntryConfig.modes) {
                         QQCurrentEnv.activity?.let { activity ->
                             ModuleScope.launchMain { PluginView(activity).showMenu() }
                         }
@@ -124,7 +124,7 @@ object PluginPlusPanelEntry : BaseApiHookItem<Listener>(), DexKitTask {
     }
 
     private fun panelItems(items: List<Any>): ArrayList<Any> = ArrayList<Any>().apply {
-        if (ready && PluginEntryConfig.mode == PluginEntryMode.PLUS_PANEL) add(panelItem)
+        if (ready && PluginEntryMode.PLUS_PANEL in PluginEntryConfig.modes) add(panelItem)
         addAll(items.filterNot { it === panelItem })
     }
 

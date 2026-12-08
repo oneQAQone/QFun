@@ -1,5 +1,6 @@
 package me.yxp.qfun.ui.viewmodel
 
+import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.derivedStateOf
@@ -12,8 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import me.yxp.qfun.BuildConfig
 import me.yxp.qfun.annotation.HookCategory
-import me.yxp.qfun.plugin.view.PluginEntryConfig
-import me.yxp.qfun.ui.pages.configs.ConfigUiRegistry
 import me.yxp.qfun.hook.MainHook
 import me.yxp.qfun.hook.base.BaseClickableHookItem
 import me.yxp.qfun.ui.pages.settings.CategoryData
@@ -91,9 +90,6 @@ class SettingViewModel : ViewModel() {
     }
 
     init {
-        ConfigUiRegistry.register(PluginEntryConfig.KEY) { onDismiss ->
-            PluginEntryConfig.Content(onDismiss)
-        }
         refreshCategories()
         checkUpdate()
         fetchSocialConfig()
@@ -138,28 +134,6 @@ class SettingViewModel : ViewModel() {
                     if (isClickable) hookItem.name else null
                 )
             }.toMutableList()
-            if (category == HookCategory.OTHER) {
-                items += FunctionData(
-                    PluginEntryConfig.KEY,
-                    "脚本入口方式",
-                    "当前：${PluginEntryConfig.mode.title}",
-                    false,
-                    true,
-                    true,
-                    PluginEntryConfig.KEY,
-                    showSwitch = false
-                )
-                items += FunctionData(
-                    DexKitFinder.KEY,
-                    "查找方法",
-                    "重新查找 DexKit 方法缓存，宿主升级后需手动触发",
-                    false,
-                    true,
-                    true,
-                    DexKitFinder.KEY,
-                    showSwitch = false
-                )
-            }
             if (items.isNotEmpty()) CategoryData(category, items) else null
         }
         isRestartRequired = allHookItems.filter { it.isNeedRestart }.any { it.isEnable != initialRestart[it.name] }
@@ -173,20 +147,16 @@ class SettingViewModel : ViewModel() {
     }
 
     fun handleFunctionClick(id: String) {
-        if (id == PluginEntryConfig.KEY) {
-            activeConfigKey = id
-            return
-        }
-        if (id == DexKitFinder.KEY) {
-            DexKitFinder.doFindManually()
-            return
-        }
         allHookItems.find { it.name == id }?.let { item ->
             if (item is BaseClickableHookItem<*>) {
                 item.initData()
                 activeConfigKey = item.name
             }
         }
+    }
+
+    fun findDexMethods(activity: Activity) {
+        DexKitFinder.doFindManually(activity)
     }
 
     fun dismissDialog() {

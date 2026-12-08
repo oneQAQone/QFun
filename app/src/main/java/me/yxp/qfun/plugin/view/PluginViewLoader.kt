@@ -66,7 +66,7 @@ object PluginViewLoader : BaseApiHookItem<Listener>() {
         currentPluginView = null
         val activity = chatActivity.get() ?: return
         if (activity.isFinishing || activity.isDestroyed) return
-        if (PluginEntryConfig.mode == PluginEntryMode.FLOATING && QQCurrentEnv.activity === activity &&
+        if (PluginEntryMode.FLOATING in PluginEntryConfig.modes && QQCurrentEnv.activity === activity &&
             PluginManager.plugins.any { it.isRunning && it.compiler.menuItems.isNotEmpty() }
         ) {
             currentPluginView = PluginView(activity).also { it.show() }

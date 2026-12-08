@@ -127,6 +127,7 @@ fun PluginScreen(
     onPluginUpload: (String) -> Unit,
     onPluginDownload: (String) -> Unit,
     onPickIcon: () -> Unit,
+    onPluginEntryClick: () -> Unit,
     showCreateDialog: Boolean,
     onDismissCreateDialog: () -> Unit,
     onConfirmCreatePlugin: (String, String, String, String) -> Unit,
@@ -244,6 +245,11 @@ fun PluginScreen(
                         title = "开发文档", 
                         iconRes = R.drawable.ic_update_log, 
                         onClick = onDocsClick
+                    ),
+                    TopBarMenuItem(
+                        title = "脚本入口",
+                        iconRes = R.drawable.ic_script_entry,
+                        onClick = onPluginEntryClick
                     )
                 )
             )

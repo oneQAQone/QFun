@@ -1,5 +1,6 @@
 package me.yxp.qfun.utils.dexkit
 
+import android.app.Activity
 import android.content.Context
 import android.os.Bundle
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,8 +22,6 @@ import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.AppRestartUtils
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.MsgTool
-import me.yxp.qfun.utils.qq.QQCurrentEnv
-import me.yxp.qfun.utils.qq.Toasts
 import me.yxp.qfun.utils.reflect.TAG
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindClass
@@ -32,8 +31,6 @@ import java.lang.reflect.Method
 
 object DexKitFinder {
 
-    const val KEY = "dexkit_find"
-
     private var progressText by mutableStateOf("准备开始查找...")
 
     fun doFind() {
@@ -41,12 +38,8 @@ object DexKitFinder {
         showFindDialog()
     }
 
-    fun doFindManually() {
+    fun doFindManually(activity: Activity) {
         System.loadLibrary("dexkit")
-        val activity = QQCurrentEnv.activity ?: run {
-            Toasts.qqToast(1, "未找到前台界面，请稍后重试")
-            return
-        }
         showProgressDialog(activity)
         startFind(activity)
     }
