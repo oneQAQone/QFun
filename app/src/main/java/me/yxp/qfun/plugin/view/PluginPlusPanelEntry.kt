@@ -1,147 +1,98 @@
 package me.yxp.qfun.plugin.view
 
-import android.view.View
+import com.tencent.qqnt.pluspanel.data.appinfo.PlusPanelAppInfo
 import me.yxp.qfun.R
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.hook.base.BaseApiHookItem
 import me.yxp.qfun.hook.base.Listener
-import me.yxp.qfun.utils.dexkit.DexKitCache
 import me.yxp.qfun.utils.dexkit.DexKitTask
-import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.hook.hookBefore
-import me.yxp.qfun.utils.log.LogUtils
+import me.yxp.qfun.utils.hook.hookReplace
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.QQCurrentEnv
-import me.yxp.qfun.utils.reflect.ClassUtils
-import me.yxp.qfun.utils.reflect.TAG
-import me.yxp.qfun.utils.reflect.callMethod
-import org.luckypray.dexkit.DexKitBridge
+import me.yxp.qfun.utils.reflect.findMethod
+import me.yxp.qfun.utils.reflect.newInstanceWithArgs
+import me.yxp.qfun.utils.reflect.toClass
 import org.luckypray.dexkit.query.FindClass
 import org.luckypray.dexkit.query.base.BaseMatcher
-import java.lang.reflect.Field
-import java.util.WeakHashMap
+import java.lang.reflect.Constructor
+import java.lang.reflect.Method
 
 @HookItemAnnotation("脚本加号面板入口")
 object PluginPlusPanelEntry : BaseApiHookItem<Listener>(), DexKitTask {
 
-    private lateinit var panelItem: Any
-    private lateinit var pagerItems: Field
-    private val pagers = WeakHashMap<Any, Boolean>()
-    private var refreshing = false
-    private var ready = false
+    private const val APP_ID = 114514
+    private const val LOADER = "Loader"
+    private const val FETCH_COMPLETED = $$"com.tencent.qqnt.pluspanel.data.PlusPanelUiState$FetchCompleted"
+    private const val CLICK_PROCESSOR = "com.tencent.qqnt.pluspanel.processor.CommonWebOnClickProcessor"
 
-    override fun getQueryMap(): Map<String, BaseMatcher> = if (!HostInfo.isQQ) emptyMap() else mapOf(
-        "data" to FindClass().apply {
-            searchPackages("com.tencent.qqnt.pluspanel.data")
-            matcher { usingStrings("PluginData{drawableData=") }
-        },
-        "pager" to FindClass().apply {
-            searchPackages("com.tencent.qqnt.pluspanel.adapter")
-            matcher { usingStrings("updateRecyclerView PlusPanelAppListAdapter page = ") }
-        },
-        "adapter" to FindClass().apply {
-            searchPackages("com.tencent.qqnt.pluspanel.adapter")
-            matcher { usingStrings("app_name", "red_point_type", "elementId") }
+    private val APP_ID_REGEX = Regex("appid=(\\d+)")
+
+    private lateinit var fetchCompleted: Constructor<*>
+    private lateinit var click: Method
+    private lateinit var panelItem: Any
+
+    private class CustomAppInfo : PlusPanelAppInfo(0) {
+
+        init {
+            setUrl("qfun://pluspanel")
+        }
+
+        override fun getAppID(): Int = APP_ID
+        override fun defaultDrawableID(): Int = R.drawable.ic_float_ball
+        override fun getTitle(): String = "脚本菜单"
+    }
+
+    override fun getQueryMap(): Map<String, BaseMatcher> = mapOf(
+        LOADER to FindClass().apply {
+            searchPackages("com.tencent.qqnt.pluspanel")
+            matcher { usingStrings("102", "103") }
         }
     )
 
-    private fun resolveMissingQueries() {
-        val missing = getQueryMap().filterKeys { runCatching { requireClass(it) }.isFailure }
-        if (missing.isEmpty()) return
-        System.loadLibrary("dexkit")
-        DexKitBridge.create(HostInfo.hostContext.applicationInfo.sourceDir).use { bridge ->
-            missing.forEach { (key, query) ->
-                val descriptor = bridge.findClass(query as FindClass).single().descriptor
-                DexKitCache.cacheMap["$TAG->$key"] = descriptor
-            }
-        }
-        DexKitCache.saveCache()
-    }
-
+    @Suppress("UNCHECKED_CAST")
     override fun loadHook() {
-        if (!HostInfo.isQQ) return
-        resolveMissingQueries()
-        val data = requireClass("data")
-        val pager = requireClass("pager")
-        val iconField = data.getDeclaredField("j").apply { isAccessible = true }
-        val iconConstructor = iconField.type.getDeclaredConstructor(
-            String::class.java, String::class.java, String::class.java, Int::class.javaPrimitiveType
-        )
-        panelItem = data.getDeclaredConstructor().newInstance().also { item ->
-            data.getDeclaredField("a").apply { isAccessible = true }.setInt(item, -44001)
-            data.getDeclaredField("b").apply { isAccessible = true }.setInt(item, -44001)
-            for (field in listOf("d", "e")) {
-                data.getDeclaredField(field).apply { isAccessible = true }.set(item, "脚本菜单")
+        val loader = requireClass(LOADER)
+
+        val convert = loader.findMethod {
+            paramTypes(PlusPanelAppInfo::class.java, int, context)
+        }
+
+        panelItem = convert.invoke(
+            loader.newInstanceWithArgs("", 1),
+            CustomAppInfo(),
+            0,
+            HostInfo.hostContext
+        )!!
+
+        fetchCompleted = FETCH_COMPLETED.toClass.constructors.first()
+        click = CLICK_PROCESSOR.toClass.findMethod {
+            returnType = void
+            paramCount = 2
+        }
+
+        fetchCompleted.hookBefore(this) { param ->
+            val items = param.args[0] as ArrayList<Any>
+            if (PluginEntryMode.PLUS_PANEL in PluginEntryConfig.modes) {
+                items.add(0, panelItem)
             }
-            iconField.set(item, iconConstructor.newInstance(null, null, null, R.drawable.ic_script_menu))
         }
-        pagerItems = pager.declaredFields.single { it.type == ArrayList::class.java }.apply { isAccessible = true }
-        pager.declaredMethods.single {
-            it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(ArrayList::class.java))
-        }.hookBefore(this) { param ->
-            pagers[param.thisObject] = true
-            @Suppress("UNCHECKED_CAST")
-            val items = param.args[0] as List<Any>
-            param.args[0] = panelItems(items)
-        }
-        pager.getDeclaredMethod("getItemPosition", Any::class.java).hookBefore(this) {
-            if (refreshing) it.result = -2
-        }
-        val isSimpleUi = ClassUtils.loadClass("com.tencent.mobileqq.utils.QQTheme")
-            .getDeclaredMethod("isNowSimpleUI")
-        var iconResource = R.drawable.ic_script_menu
-        val bindItem = requireClass("adapter").declaredMethods.single {
-            it.name == "onBindViewHolder" && it.parameterCount == 2
-        }
-        val itemViewField = bindItem.parameterTypes[0].getField("itemView")
-        bindItem.hookBefore(this) {
-            val resource = if (isSimpleUi.invoke(null) == true) {
-                R.drawable.ic_script_menu
+
+        click.hookReplace(this) { chain ->
+            if (APP_ID_REGEX.find(chain.args[0].toString())!!.groupValues[1].toInt() == APP_ID) {
+                onItemClick()
+                null
             } else {
-                R.drawable.ic_script_menu_filled
-            }
-            if (resource != iconResource) {
-                iconField.set(panelItem, iconConstructor.newInstance(null, null, null, resource))
-                iconResource = resource
+                chain.proceed()
             }
         }
-        bindItem.hookAfter(this) { param ->
-            val holder = param.args[0] ?: return@hookAfter
-            val view = itemViewField.get(holder) as View
-            if (view.tag === panelItem) {
-                view.setOnClickListener {
-                    if (PluginEntryMode.PLUS_PANEL in PluginEntryConfig.modes) {
-                        QQCurrentEnv.activity?.let { activity ->
-                            ModuleScope.launchMain { PluginView(activity).showMenu() }
-                        }
-                    }
-                }
-                view.setOnLongClickListener { true }
-            }
-        }
-        ready = true
     }
 
-    private fun panelItems(items: List<Any>): ArrayList<Any> = ArrayList<Any>().apply {
-        if (ready && PluginEntryMode.PLUS_PANEL in PluginEntryConfig.modes) add(panelItem)
-        addAll(items.filterNot { it === panelItem })
-    }
-
-    fun refreshPanels() {
-        if (!ready) return
-        for (pager in pagers.keys.toList()) {
-            runCatching {
-                @Suppress("UNCHECKED_CAST")
-                val items = pagerItems.get(pager) as? List<Any> ?: return@runCatching
-                pagerItems.set(pager, panelItems(items))
-                refreshing = true
-                try {
-                    pager.callMethod("notifyDataSetChanged")
-                } finally {
-                    refreshing = false
-                }
-            }.onFailure { LogUtils.e(this, it) }
+    private fun onItemClick() {
+        val activity = QQCurrentEnv.activity ?: return
+        ModuleScope.launchMain {
+            PluginView(activity).showMenu()
         }
     }
 }

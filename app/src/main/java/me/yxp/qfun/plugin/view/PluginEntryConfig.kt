@@ -38,8 +38,6 @@ object PluginEntryConfig {
             QQCurrentEnv.globalPreference.edit {
                 putString(KEY, value.joinToString(",") { it.preferenceValue })
             }
-            PluginViewLoader.refreshEntry()
-            PluginPlusPanelEntry.refreshPanels()
         }
 
     @Composable
