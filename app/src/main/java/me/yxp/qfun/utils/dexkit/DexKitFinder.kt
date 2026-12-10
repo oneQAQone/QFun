@@ -76,6 +76,7 @@ object DexKitFinder {
 
     private fun startFind(context: Context) {
         ModuleScope.launchIO(TAG) {
+            DexKitCache.cacheMap.clear()
             val tasks = HookRegistry.hookItems.filterIsInstance<DexKitTask>().toMutableList()
             tasks.apply {
                 add(MsgTool)
