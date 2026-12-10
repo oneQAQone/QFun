@@ -18,7 +18,6 @@ enum class PluginEntryMode(val preferenceValue: String, val title: String, val d
     companion object {
         val DEFAULT = setOf(FLOATING)
 
-        /** 解析已启用的入口集合；空串表示全部关闭，无法识别时回退默认 */
         fun parse(value: String?): Set<PluginEntryMode> = when {
             value == null -> DEFAULT
             value.isEmpty() -> emptySet()
