@@ -51,6 +51,7 @@ fun LocalPluginPage(
     listState: LazyListState,
     onRunToggle: (String, Boolean) -> Unit,
     onAutoLoadToggle: (String, Boolean) -> Unit,
+    onUpdate: (String) -> Unit,
     onDelete: (String) -> Unit,
     onReload: (String) -> Unit,
     onUpload: (String) -> Unit,
@@ -135,6 +136,9 @@ fun LocalPluginPage(
                                 onAutoLoadToggle = {
                                     onAutoLoadToggle(plugin.id, it)
                                 },
+                                onUpdate = {
+                                    onUpdate(plugin.id)
+                                },
                                 onDelete = {
                                     onDelete(plugin.id)
                                 },
@@ -178,6 +182,7 @@ private fun LocalPluginCard(
     highlightedDesc: AnnotatedString,
     onRunToggle: (Boolean) -> Unit,
     onAutoLoadToggle: (Boolean) -> Unit,
+    onUpdate: () -> Unit,
     onDelete: () -> Unit,
     onReload: () -> Unit,
     onUpload: () -> Unit
@@ -228,11 +233,30 @@ private fun LocalPluginCard(
                         )
                     )
 
-                    Text(
-                        text = "${plugin.version} • ${if (plugin.isRunning) "运行中" else "未运行"}",
-                        fontSize = 12.sp,
-                        color = colors.textSecondary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = plugin.version,
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+
+                        if (plugin.hasUpdate) {
+                            Text(
+                                text = "（可更新）",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.accentGreen
+                            )
+                        }
+
+                        Text(
+                            text = " • ${if (plugin.isRunning) "运行中" else "未运行"}",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+                    }
                 }
 
                 QFunSwitch(
@@ -312,6 +336,20 @@ private fun LocalPluginCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
+                    if (plugin.hasUpdate) {
+                        ActionButton(
+                            text = "可更新",
+                            onClick = onUpdate,
+                            style = ActionButtonStyle.Success
+                        )
+
+                        Spacer(
+                            modifier = Modifier.width(
+                                width = Dimens.PaddingSmall
+                            )
+                        )
+                    }
+
                     ActionButton(
                         text = "删除",
                         onClick = onDelete,

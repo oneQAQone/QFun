@@ -53,6 +53,7 @@ class PluginActivity : BaseComposeActivity() {
                         onRefreshOnline = vm::reloadOnlinePlugins,
                         onPluginRunToggle = vm::togglePluginRun,
                         onPluginAutoLoadToggle = vm::togglePluginAutoLoad,
+                        onPluginUpdate = vm::showUpdateConfirm,
                         onPluginDelete = vm::showDeleteConfirm,
                         onPluginReload = vm::reloadPlugin,
                         onPluginUpload = vm::showUploadConfirm,
@@ -89,6 +90,16 @@ class PluginActivity : BaseComposeActivity() {
                         dismissText = "取消",
                         onDismiss = vm::dismissUploadDialog,
                         onConfirm = vm::confirmUpload
+                    )
+
+                    ConfirmDialog(
+                        visible = vm.showUpdateDialog,
+                        title = "更新脚本",
+                        message = vm.pendingUpdateMessage,
+                        confirmText = "下载并安装",
+                        dismissText = "取消",
+                        onDismiss = vm::dismissUpdateDialog,
+                        onConfirm = vm::confirmUpdate
                     )
 
                     CenterDialog(

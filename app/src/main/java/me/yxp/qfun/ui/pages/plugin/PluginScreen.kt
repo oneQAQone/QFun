@@ -84,7 +84,8 @@ data class LocalPluginData(
     val author: String,
     val description: String,
     val isRunning: Boolean,
-    val isAutoLoad: Boolean
+    val isAutoLoad: Boolean,
+    val hasUpdate: Boolean = false
 )
 
 sealed interface PluginInstallState {
@@ -122,6 +123,7 @@ fun PluginScreen(
     onRefreshOnline: () -> Unit,
     onPluginRunToggle: (String, Boolean) -> Unit,
     onPluginAutoLoadToggle: (String, Boolean) -> Unit,
+    onPluginUpdate: (String) -> Unit,
     onPluginDelete: (String) -> Unit,
     onPluginReload: (String) -> Unit,
     onPluginUpload: (String) -> Unit,
@@ -276,6 +278,7 @@ fun PluginScreen(
                         listState = localListState,
                         onRunToggle = onPluginRunToggle,
                         onAutoLoadToggle = onPluginAutoLoadToggle,
+                        onUpdate = onPluginUpdate,
                         onDelete = onPluginDelete,
                         onReload = onPluginReload,
                         onUpload = onPluginUpload,

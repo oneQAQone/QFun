@@ -4,15 +4,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.yxp.qfun.plugin.loader.PluginManager
 import me.yxp.qfun.utils.io.FileUtils
+import me.yxp.qfun.utils.net.HttpResult
 import me.yxp.qfun.utils.net.HttpUtils
 import me.yxp.qfun.utils.qq.QQCurrentEnv
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URLEncoder
+import java.util.Collections
 
 object ScriptService {
 
     private const val API_URL = "${HttpUtils.HOST}/api/store.php"
+    private const val CHECK_UPDATE_QUERY = "$API_URL?action=check_update"
+    private const val DEFAULT_UPDATE_COOLDOWN_SECONDS = 30
+
+    private val updateCache = Collections.synchronizedMap(HashMap<String, ScriptInfo?>())
+
+    @Volatile
+    private var updateCooldownUntil = 0L
 
     suspend fun fetchScriptList(): Result<List<ScriptInfo>> = withContext(Dispatchers.IO) {
         runCatching {
@@ -50,6 +61,98 @@ object ScriptService {
             Result.failure(ScriptException(errorMsg))
         }
     }
+
+    suspend fun checkUpdate(
+        id: String,
+        version: String,
+        force: Boolean = false
+    ): Result<ScriptInfo?> = withContext(Dispatchers.IO) {
+        val scriptId = id.trim()
+        val scriptVersion = version.trim()
+        if (scriptId.isEmpty()) {
+            return@withContext Result.success(null)
+        }
+
+        val cacheKey = updateCacheKey(scriptId, scriptVersion)
+        if (!force && updateCache.containsKey(cacheKey)) {
+            return@withContext Result.success(updateCache[cacheKey])
+        }
+        if (System.currentTimeMillis() < updateCooldownUntil) {
+            return@withContext Result.failure<ScriptInfo?>(
+                ScriptCheckException("查新冷却中")
+            )
+        }
+
+        val encodedId = encodeQueryValue(scriptId)
+        val encodedVersion = encodeQueryValue(scriptVersion)
+        val requestUrl = "$CHECK_UPDATE_QUERY&id=$encodedId&version=$encodedVersion"
+        val response = HttpUtils.getWithStatus(
+            requestUrl,
+            mapOf("Accept" to "application/json")
+        )
+
+        if (response.code != HttpURLConnection.HTTP_OK) {
+            val failure = checkFailure(response)
+            if (failure.throttled) {
+                val seconds = failure.retryAfterSeconds ?: DEFAULT_UPDATE_COOLDOWN_SECONDS
+                updateCooldownUntil =
+                    System.currentTimeMillis() + seconds.coerceAtLeast(1) * 1000L
+            }
+            return@withContext Result.failure(failure)
+        }
+
+        runCatching {
+            val json = JSONObject(response.body)
+            require(json.has("hasUpdate")) { "缺少 hasUpdate 字段" }
+            if (!json.optBoolean("hasUpdate")) {
+                null
+            } else {
+                ScriptInfo.parse(json.getJSONObject("script")).also {
+                    require(it.id == scriptId) { "脚本标识不匹配" }
+                }
+            }
+        }.fold(
+            onSuccess = { script ->
+                updateCache.put(cacheKey, script)
+                Result.success(script)
+            },
+            onFailure = {
+                Result.failure<ScriptInfo?>(
+                    ScriptCheckException("查新结果解析失败: ${it.message}")
+                )
+            }
+        )
+    }
+
+    fun cachedUpdate(id: String, version: String): ScriptInfo? =
+        updateCache[updateCacheKey(id.trim(), version.trim())]
+
+    fun resetUpdateCooldown() {
+        updateCooldownUntil = 0L
+    }
+
+    private fun updateCacheKey(id: String, version: String): String = "$id\u0000$version"
+
+    private fun checkFailure(response: HttpResult): ScriptCheckException = when (response.code) {
+        0 -> ScriptCheckException("网络异常，无法检查更新")
+        400 -> ScriptCheckException("查新参数不被接受")
+        403 -> ScriptCheckException("查新访问受限")
+        405 -> ScriptCheckException("查新请求方式不被支持")
+        429 -> ScriptCheckException(
+            message = "查新请求过于频繁",
+            retryAfterSeconds = response.retryAfterSeconds,
+            throttled = true
+        )
+        503 -> ScriptCheckException(
+            message = "商店繁忙，请稍后再试",
+            retryAfterSeconds = response.retryAfterSeconds,
+            throttled = true
+        )
+        else -> ScriptCheckException("商店返回异常状态: ${response.code}")
+    }
+
+    private fun encodeQueryValue(value: String): String =
+        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     suspend fun downloadAndInstall(script: ScriptInfo): Result<Unit> = withContext(Dispatchers.IO) {
         if (script.filename.isEmpty()) {
@@ -123,3 +226,9 @@ object ScriptService {
 }
 
 class ScriptException(message: String) : Exception(message)
+
+class ScriptCheckException(
+    message: String,
+    val retryAfterSeconds: Int? = null,
+    val throttled: Boolean = false
+) : Exception(message)

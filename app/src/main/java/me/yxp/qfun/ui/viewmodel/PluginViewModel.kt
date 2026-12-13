@@ -9,10 +9,16 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import me.yxp.qfun.plugin.bean.PluginInfo
 import me.yxp.qfun.plugin.loader.PluginManager
 import me.yxp.qfun.plugin.net.ScriptInfo
 import me.yxp.qfun.plugin.net.ScriptService
@@ -35,6 +41,8 @@ class PluginViewModel : ViewModel() {
 
     var localPlugins by mutableStateOf<List<LocalPluginData>>(emptyList())
         private set
+
+    private var updateCheckJob: Job? = null
 
     private var rawOnlineScripts by mutableStateOf<List<ScriptInfo>>(emptyList())
     private var onlineFetchError by mutableStateOf<String?>(null)
@@ -81,6 +89,15 @@ class PluginViewModel : ViewModel() {
         private set
 
     var pendingUploadPluginId by mutableStateOf<String?>(null)
+        private set
+
+    var showUpdateDialog by mutableStateOf(false)
+        private set
+
+    var pendingUpdatePluginId by mutableStateOf<String?>(null)
+        private set
+
+    var pendingUpdateMessage by mutableStateOf("")
         private set
 
     var showCreateDialog by mutableStateOf(false)
@@ -135,6 +152,12 @@ class PluginViewModel : ViewModel() {
         PluginManager.loadAll()
         refreshLocalPlugins()
         fetchOnlinePlugins()
+        startUpdateChecks(force = false)
+    }
+
+    override fun onCleared() {
+        ScriptService.resetUpdateCooldown()
+        super.onCleared()
     }
 
     fun reloadLocalPlugins() {
@@ -148,6 +171,7 @@ class PluginViewModel : ViewModel() {
             if (diff < 500L) delay((500L - diff).milliseconds)
             refreshLocalPlugins()
             isLocalRefreshing = false
+            startUpdateChecks(force = true)
             Toasts.qqToast(2, "刷新成功")
         }
     }
@@ -186,18 +210,60 @@ class PluginViewModel : ViewModel() {
     }
 
     fun refreshLocalPlugins() {
+        publishLocalPlugins { plugin -> ScriptService.cachedUpdate(plugin.id, plugin.version) }
+    }
+
+    private fun publishLocalPlugins(resolveUpdate: (PluginInfo) -> ScriptInfo?) {
         localPlugins = PluginManager.plugins.map { plugin ->
+            val update = resolveUpdate(plugin)?.takeIf { it.isUpdatableFor(plugin) }
             LocalPluginData(
-                plugin.id,
-                plugin.name,
-                plugin.version,
-                plugin.author,
-                plugin.desc,
-                plugin.isRunning,
-                PluginManager.autoLoadList.contains(plugin.id)
+                id = plugin.id,
+                name = plugin.name,
+                version = plugin.version,
+                author = plugin.author,
+                description = plugin.desc,
+                isRunning = plugin.isRunning,
+                isAutoLoad = PluginManager.autoLoadList.contains(plugin.id),
+                hasUpdate = update != null
             )
         }
     }
+
+    private fun startUpdateChecks(force: Boolean) {
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch(Dispatchers.IO) {
+            val targets = PluginManager.plugins.distinctBy { it.id }.map { it.id to it.version }
+            if (targets.isEmpty()) return@launch
+
+            val permits = Semaphore(MAX_PARALLEL_UPDATE_CHECKS)
+            val results = HashMap<String, ScriptInfo?>()
+            targets.forEach { (id, version) ->
+                ScriptService.cachedUpdate(id, version)?.let { results[id] = it }
+            }
+
+            coroutineScope {
+                targets.forEach { (id, version) ->
+                    launch {
+                        val script = permits.withPermit {
+                            ScriptService.checkUpdate(id, version, force).getOrNull()
+                        }
+                        val snapshot = synchronized(results) {
+                            results[id] = script
+                            results.toMap()
+                        }
+                        withContext(Dispatchers.Main) {
+                            publishLocalPlugins { snapshot[it.id] }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ScriptInfo.isUpdatableFor(plugin: PluginInfo): Boolean =
+        id == plugin.id &&
+                version.trim() != plugin.version.trim() &&
+                hasArtifact
 
     fun showCreatePluginDialog() {
         showCreateDialog = true
@@ -283,6 +349,52 @@ class PluginViewModel : ViewModel() {
         uploadPlugin(id)
     }
 
+    fun showUpdateConfirm(id: String) {
+        val plugin = PluginManager.plugins.find { it.id == id } ?: return
+        val update = ScriptService.cachedUpdate(plugin.id, plugin.version)
+            ?.takeIf { it.isUpdatableFor(plugin) } ?: return
+        pendingUpdatePluginId = id
+        pendingUpdateMessage =
+            "本地版本 ${plugin.version} → 在线版本 ${update.version}\n\n" +
+                    "将下载并覆盖安装，本地修改可能丢失"
+        showUpdateDialog = true
+    }
+
+    fun dismissUpdateDialog() {
+        showUpdateDialog = false
+        pendingUpdatePluginId = null
+    }
+
+    fun confirmUpdate() {
+        val id = pendingUpdatePluginId ?: return
+        dismissUpdateDialog()
+        installUpdate(id)
+    }
+
+    private fun installUpdate(id: String) {
+        val plugin = PluginManager.plugins.find { it.id == id } ?: return
+        val update = ScriptService.cachedUpdate(plugin.id, plugin.version) ?: return
+        if (downloadingPlugins.contains(id)) return
+
+        downloadingPlugins = downloadingPlugins + id
+        Toasts.qqToast(0, "开始更新: ${update.name}")
+
+        viewModelScope.launch(Dispatchers.IO) {
+            ScriptService.downloadAndInstall(update).fold(
+                onSuccess = {
+                    downloadingPlugins = downloadingPlugins - id
+                    Toasts.qqToast(2, "更新成功")
+                    refreshLocalPlugins()
+                    startUpdateChecks(force = true)
+                },
+                onFailure = { e ->
+                    downloadingPlugins = downloadingPlugins - id
+                    Toasts.qqToast(1, e.message ?: "更新失败")
+                }
+            )
+        }
+    }
+
     private fun uploadPlugin(id: String) {
         val plugin = PluginManager.plugins.find { it.id == id } ?: return
         val scriptZip = File(QQCurrentEnv.currentDir + "cache", "${plugin.name}.zip")
@@ -342,6 +454,7 @@ class PluginViewModel : ViewModel() {
                     downloadingPlugins = downloadingPlugins - id
                     Toasts.qqToast(2, "安装成功")
                     refreshLocalPlugins()
+                    startUpdateChecks(force = true)
                 },
                 onFailure = { e ->
                     downloadingPlugins = downloadingPlugins - id
@@ -367,5 +480,9 @@ class PluginViewModel : ViewModel() {
                 Toasts.qqToast(1, "图标设置失败: ${it.message}")
             }
         }
+    }
+
+    companion object {
+        private const val MAX_PARALLEL_UPDATE_CHECKS = 8
     }
 }

@@ -35,7 +35,7 @@ object MessageMenuCustom : BaseClickableHookItem<MenuConfig>(MenuConfig.serializ
     }
 
     override fun onHook() {
-        setMenu.hookBefore { param ->
+        setMenu.hookBefore(this) { param ->
             val keywords = config.hiddenNames
                 .split(',')
                 .map(String::trim)

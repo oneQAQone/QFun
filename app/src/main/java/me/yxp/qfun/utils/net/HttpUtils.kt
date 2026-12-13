@@ -10,6 +10,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+data class HttpResult(
+    val code: Int,
+    val body: String,
+    val retryAfterSeconds: Int?
+)
+
 object HttpUtils {
 
     const val HOST = "http://127.0.0.1"
@@ -22,6 +28,13 @@ object HttpUtils {
         withContext(Dispatchers.IO) {
             runCatching { doRequest(urlString, "GET", null, headers) }.getOrDefault("")
         }
+
+    suspend fun getWithStatus(
+        urlString: String,
+        headers: Map<String, String> = emptyMap()
+    ): HttpResult = withContext(Dispatchers.IO) {
+        requestWithStatus(urlString, "GET", headers)
+    }
 
     suspend fun postSuspend(
         urlString: String,
@@ -174,6 +187,39 @@ object HttpUtils {
             connection.disconnect()
         }
     }
+
+    private fun requestWithStatus(
+        urlString: String,
+        method: String,
+        headers: Map<String, String>
+    ): HttpResult {
+        var connection: HttpURLConnection? = null
+        return try {
+            val conn = (URL(urlString).openConnection() as HttpURLConnection).also {
+                connection = it
+            }
+            conn.apply {
+                requestMethod = method
+                connectTimeout = CONNECT_TIMEOUT
+                readTimeout = READ_TIMEOUT
+                setRequestProperty("User-Agent", USER_AGENT)
+                instanceFollowRedirects = true
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            val responseCode = conn.responseCode
+            val stream =
+                if (responseCode in 200..299) conn.inputStream else conn.errorStream
+            val responseBody = stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
+            HttpResult(responseCode, responseBody, conn.retryAfterSeconds())
+        } catch (_: Exception) {
+            HttpResult(0, "", null)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun HttpURLConnection.retryAfterSeconds(): Int? =
+        getHeaderField("Retry-After")?.trim()?.toIntOrNull()
 
     @Throws(Exception::class)
     private fun doRequest(

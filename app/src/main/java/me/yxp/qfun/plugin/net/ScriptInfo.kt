@@ -16,6 +16,9 @@ data class ScriptInfo(
     val downloads: Int,
     val downloadUrl: String
 ) {
+    val hasArtifact: Boolean
+        get() = downloadUrl.isNotBlank() && filename.isNotBlank()
+
     companion object {
         fun parse(json: JSONObject): ScriptInfo {
             return ScriptInfo(
