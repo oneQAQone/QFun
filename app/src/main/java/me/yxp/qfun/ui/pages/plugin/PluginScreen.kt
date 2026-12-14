@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -91,6 +90,7 @@ data class OnlinePluginData(
 )
 
 internal class ScriptRoute {
+    var fromHome = false
     var page by mutableStateOf("local")
         private set
     var id by mutableStateOf<String?>(null)
@@ -155,6 +155,11 @@ internal fun PluginScreen(
                 onQueryChange("")
                 onSearchActiveChange(false)
             }
+            route.fromHome -> {
+                route.fromHome = false
+                route.open("local")
+                onBackClick()
+            }
             route.page != "local" -> route.back()
             else -> onBackClick()
         }
@@ -181,11 +186,12 @@ internal fun PluginScreen(
                     TopBarMenuItem("开发文档", R.drawable.ic_update_log, onDocsClick),
                     TopBarMenuItem("脚本入口", R.drawable.ic_script_entry, onPluginEntryClick)
                 ),
-                showBackButton = true, onBackClick = back, searchHint = "搜索脚本"
+                showBackButton = route.page == "online", onBackClick = back,
+                searchHint = "搜索脚本", compactSearch = true
             )
         } else {
-            TextButton(onClick = back, modifier = Modifier.padding(start = 12.dp)) {
-                Text("‹  返回", fontSize = 17.sp)
+            Box(Modifier.padding(start = 20.dp, top = 8.dp)) {
+                GlassBack(back)
             }
             Box(Modifier.padding(horizontal = 20.dp)) { GlassTitle(title) }
         }

@@ -4,7 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -39,30 +40,32 @@ fun QFunSwitch(
         label = "trackColor"
     )
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 22.dp else 0.dp,
+        targetValue = if (checked) 24.dp else 0.dp,
         animationSpec = tween(durationMillis = 250),
         label = "thumbOffset"
     )
 
     Box(
         modifier = modifier
-            .width(52.dp)
-            .height(30.dp)
+            .width(64.dp)
+            .height(28.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(trackColor)
-            .clickable(
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 enabled = enabled,
-                onClick = { onCheckedChange(!checked) }
+                onValueChange = onCheckedChange
             ),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
             modifier = Modifier
-                .padding(start = 3.dp)
+                .padding(start = 2.dp)
                 .offset(x = thumbOffset)
-                .size(24.dp)
+                .size(width = 36.dp, height = 24.dp)
                 .shadow(elevation = if (checked) 3.dp else 2.dp, shape = CircleShape, clip = false)
                 .clip(CircleShape)
                 .background(Color.White)

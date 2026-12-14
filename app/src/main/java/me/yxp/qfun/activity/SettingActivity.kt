@@ -30,6 +30,7 @@ import java.util.Date
 import java.util.Locale
 import me.yxp.qfun.hook.MainHook
 import me.yxp.qfun.hook.chat.RepeatMsg
+import me.yxp.qfun.plugin.loader.PluginManager
 import me.yxp.qfun.plugin.view.PluginEntryConfig
 import me.yxp.qfun.ui.components.dialogs.CenterDialog
 import me.yxp.qfun.ui.components.dialogs.ConfirmDialog
@@ -76,10 +77,20 @@ open class SettingActivity : BaseComposeActivity() {
                     Box(Modifier.fillMaxSize().background(QFunTheme.colors.background).navigationBarsPadding()) {
                         Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
                             when (tab) {
-                                0 -> HostOverview(vm, { tab = 1 }, { logs ->
-                                    route.open(if (logs) "logs" else "local")
-                                    tab = 2
-                                })
+                                0 -> HostOverview(
+                                    categories = vm.categories,
+                                    runningScripts = PluginManager.plugins.count { it.isRunning },
+                                    onToggle = vm::toggleFunction,
+                                    onConfigure = vm::handleFunctionClick,
+                                    activeConfigKey = vm.activeConfigKey,
+                                    dismiss = vm::dismissDialog,
+                                    features = { tab = 1 },
+                                    scripts = { logs ->
+                                        route.open(if (logs) "logs" else "local")
+                                        route.fromHome = logs
+                                        tab = 2
+                                    }
+                                )
                                 1 -> SettingsScreen(
                                     categories = vm.categories,
                                     searchResults = vm.searchResults,
@@ -192,7 +203,8 @@ open class SettingActivity : BaseComposeActivity() {
                             options = listOf("首页", "功能", "脚本"),
                             selectedIndex = tab,
                             onOptionSelected = { next ->
-                                if (next != tab || next == 2) route.open("local")
+                                route.fromHome = false
+                                route.open("local")
                                 tab = next
                             },
                             backdrop = backdrop,

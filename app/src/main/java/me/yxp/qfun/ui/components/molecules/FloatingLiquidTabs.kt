@@ -40,6 +40,7 @@ fun FloatingLiquidTabs(
             selectedTabIndex = { selectedIndex },
             onTabSelected = onOptionSelected,
             backdrop = backdrop,
+            darkTheme = colors.isDark,
             tabsCount = options.size.coerceAtLeast(1)
         ) {
             options.forEachIndexed { index, title ->

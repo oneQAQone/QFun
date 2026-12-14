@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.yxp.qfun.R
-import me.yxp.qfun.plugin.loader.PluginManager
 import me.yxp.qfun.ui.components.atoms.SocialButton
 import me.yxp.qfun.ui.components.dialogs.BaseDialogSurface
 import me.yxp.qfun.ui.components.dialogs.CenterDialog
@@ -40,7 +39,6 @@ import me.yxp.qfun.ui.core.theme.AccentBlue
 import me.yxp.qfun.ui.core.theme.Dimens
 import me.yxp.qfun.ui.core.theme.QFunTheme
 import me.yxp.qfun.ui.pages.configs.ConfigUiRegistry
-import me.yxp.qfun.ui.viewmodel.SettingViewModel
 import me.yxp.qfun.ui.viewmodel.UpdateLogState
 
 @Immutable
@@ -120,7 +118,7 @@ fun SettingsScreen(
                 onQueryChange = onQueryChange,
                 isSearchActive = isSearchActive,
                 onSearchActiveChange = onSearchActiveChange,
-                showBackButton = true,
+                showBackButton = false,
                 onBackClick = handleBack,
                 themeMode = themeMode,
                 isDarkTheme = isDarkTheme,
@@ -196,8 +194,17 @@ fun SettingsScreen(
 }
 
 @Composable
-internal fun HostOverview(vm: SettingViewModel, features: () -> Unit, scripts: (Boolean) -> Unit) {
-    val items = vm.categories.flatMap { it.items }.filter { it.showSwitch && it.isAvailable }
+internal fun HostOverview(
+    categories: List<CategoryData>,
+    runningScripts: Int,
+    onToggle: (String, Boolean) -> Unit,
+    onConfigure: (String) -> Unit,
+    activeConfigKey: String?,
+    dismiss: () -> Unit,
+    features: () -> Unit,
+    scripts: (Boolean) -> Unit
+) {
+    val items = categories.flatMap { it.items }.filter { it.showSwitch && it.isAvailable }
     val quick = items.sortedBy { item ->
         listOf("复读", "精确", "防撤回", "打卡", "续火")
             .indexOfFirst { item.name.contains(it) }.let { if (it < 0) 5 else it }
@@ -209,7 +216,7 @@ internal fun HostOverview(vm: SettingViewModel, features: () -> Unit, scripts: (
             GroupPanel {
                 GroupRow("全部功能", value = "已开启 ${items.count { it.isEnabled }} 项", action = features)
                 GroupRule()
-                GroupRow("本地脚本", value = "运行中 ${PluginManager.plugins.count { it.isRunning }} 个",
+                GroupRow("本地脚本", value = "运行中 ${runningScripts} 个",
                     action = { scripts(false) })
                 GroupRule()
                 GroupRow("运行日志", value = "查看", action = { scripts(true) })
@@ -218,12 +225,12 @@ internal fun HostOverview(vm: SettingViewModel, features: () -> Unit, scripts: (
                 quick.forEachIndexed { index, item ->
                     if (index > 0) GroupRule()
                     GroupRow(item.name, checked = item.isEnabled,
-                        change = { vm.toggleFunction(item.id, it) },
-                        action = if (item.isClickable) ({ vm.handleFunctionClick(item.id) }) else null)
+                        change = { onToggle(item.id, it) },
+                        action = if (item.isClickable) ({ onConfigure(item.id) }) else null)
                 }
             }
         }
-        ConfigDialogOverlay(vm.activeConfigKey, vm::dismissDialog)
+        ConfigDialogOverlay(activeConfigKey, dismiss)
     }
 }
 
