@@ -23,19 +23,21 @@ val modVersionCode = 27
 val modVersionName = "1.3.5"
 
 val zygiskOutputDir = layout.buildDirectory.dir("generated/zygisk-resources")
+val zygiskUuid = UUID.randomUUID().toString()
 
 val processZygiskTemplate = tasks.register<Sync>("processZygiskTemplate") {
     description = ""
     from(file("src/main/zygisk-template"))
     into(zygiskOutputDir)
     filteringCharset = "UTF-8"
+    inputs.property("uuid", zygiskUuid)
     filesMatching("module.prop") {
         expand(
             mapOf(
                 "version" to modVersionName,
                 "versionName" to modVersionName,
                 "versionCode" to modVersionCode,
-                "uuid" to UUID.randomUUID().toString()
+                "uuid" to zygiskUuid
             )
         )
     }
