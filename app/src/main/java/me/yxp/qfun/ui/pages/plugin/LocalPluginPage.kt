@@ -17,7 +17,7 @@ internal fun LocalPluginPage(
     route: ScriptRoute, create: () -> Unit
 ) {
     PullRefreshBox(isRefreshing = refreshing, onRefresh = refresh) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)) {
             if (plugins.isEmpty()) item {
                 GroupPanel { GroupRow(if (query.isEmpty()) "暂无本地脚本" else "未找到匹配的脚本") }

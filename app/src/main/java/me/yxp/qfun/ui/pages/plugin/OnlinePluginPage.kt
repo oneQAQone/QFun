@@ -114,7 +114,7 @@ private fun OnlinePluginList(
     } else {
         LazyColumn(
             state = listState, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             items(plugins.chunked(8), key = { it.first().id }) { group ->

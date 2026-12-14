@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -75,7 +76,8 @@ open class SettingActivity : BaseComposeActivity() {
                         else finish()
                     }
                     Box(Modifier.fillMaxSize().background(QFunTheme.colors.background).navigationBarsPadding()) {
-                        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)
+                            .background(QFunTheme.colors.background).padding(bottom = 80.dp).clipToBounds()) {
                             when (tab) {
                                 0 -> HostOverview(
                                     categories = vm.categories,

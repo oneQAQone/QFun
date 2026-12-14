@@ -154,7 +154,7 @@ fun SettingsScreen(
             LazyColumn(
                 state = if (isSearchActive) rememberLazyListState() else mainListState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
                 if (groups.isEmpty()) item { Text("未找到相关功能", color = colors.textSecondary) }

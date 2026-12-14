@@ -69,6 +69,6 @@ internal fun GroupRule() {
 @Composable
 internal fun GlassPage(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
+        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp), content = content)
 }
