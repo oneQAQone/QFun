@@ -2,16 +2,16 @@ package me.yxp.qfun.ui.core.theme
 
 import androidx.compose.ui.graphics.Color
 
-val LightBackground = Color(0xFFF5F6F8)
+val LightBackground = Color(0xFFF2F2F7)
 val LightCardBackground = Color(0xFFFFFFFF)
-val LightTextPrimary = Color(0xFF1D1D1F)
-val LightTextSecondary = Color(0xFF86868B)
+val LightTextPrimary = Color(0xFF101116)
+val LightTextSecondary = Color(0xFF6C6C72)
 val LightRipple = Color(0x1A000000)
 
 val DarkBackground = Color(0xFF000000)
 val DarkCardBackground = Color(0xFF1C1C1E)
 val DarkTextPrimary = Color(0xFFF5F5F7)
-val DarkTextSecondary = Color(0xFF86868B)
+val DarkTextSecondary = Color(0xFFACACB3)
 val DarkRipple = Color(0x1AFFFFFF)
 
 val AccentGreen = Color(0xFF34C759)

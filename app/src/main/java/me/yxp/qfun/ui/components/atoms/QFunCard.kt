@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import me.yxp.qfun.ui.core.theme.Dimens
@@ -32,12 +31,6 @@ fun QFunCard(
 
     Box(
         modifier = modifier
-            .shadow(
-                elevation = if (colors.isDark) 0.dp else 2.dp,
-                shape = shape,
-                ambientColor = colors.textSecondary.copy(alpha = 0.08f),
-                spotColor = colors.textSecondary.copy(alpha = 0.08f)
-            )
             .clip(shape)
             .background(colors.cardBackground)
             .then(

@@ -179,6 +179,7 @@ dependencies {
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
+    implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation(libs.compose.activity)
     implementation(libs.compose.animation)
     implementation(libs.lifecycle.viewmodel.compose)

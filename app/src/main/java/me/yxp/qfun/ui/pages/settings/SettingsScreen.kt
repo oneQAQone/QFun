@@ -1,10 +1,6 @@
 package me.yxp.qfun.ui.pages.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -30,30 +25,23 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.yxp.qfun.R
+import me.yxp.qfun.plugin.loader.PluginManager
 import me.yxp.qfun.ui.components.atoms.SocialButton
 import me.yxp.qfun.ui.components.dialogs.BaseDialogSurface
 import me.yxp.qfun.ui.components.dialogs.CenterDialog
-import me.yxp.qfun.ui.components.listitems.SwitchActionCard
-import me.yxp.qfun.ui.components.molecules.AnimatedListItem
-import me.yxp.qfun.ui.components.molecules.SearchTopBar
-import me.yxp.qfun.ui.components.molecules.TopBarMenuItem
+import me.yxp.qfun.ui.components.molecules.*
 import me.yxp.qfun.ui.core.theme.AccentBlue
 import me.yxp.qfun.ui.core.theme.Dimens
 import me.yxp.qfun.ui.core.theme.QFunTheme
 import me.yxp.qfun.ui.pages.configs.ConfigUiRegistry
-import me.yxp.qfun.ui.pages.settings.components.CategoryCard
+import me.yxp.qfun.ui.viewmodel.SettingViewModel
 import me.yxp.qfun.ui.viewmodel.UpdateLogState
-import me.yxp.qfun.utils.ui.HighlightUtils
 
 @Immutable
 data class CategoryData(val name: String, val items: List<FunctionData>)
@@ -103,14 +91,15 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = QFunTheme.colors
-    var selectedCategoryName by remember { mutableStateOf<String?>(null) }
     val mainListState = rememberLazyListState()
 
     val handleBack = {
         when {
             activeConfigKey != null -> onDismissDialog()
-            isSearchActive -> onSearchActiveChange(false)
-            selectedCategoryName != null -> selectedCategoryName = null
+            isSearchActive -> {
+                onQueryChange("")
+                onSearchActiveChange(false)
+            }
             isNeedRestart -> onRestartStateChange()
             else -> onBackClick()
         }
@@ -126,7 +115,7 @@ fun SettingsScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SearchTopBar(
-                title = selectedCategoryName ?: "QFun",
+                title = "功能",
                 searchQuery = searchQuery,
                 onQueryChange = onQueryChange,
                 isSearchActive = isSearchActive,
@@ -161,39 +150,37 @@ fun SettingsScreen(
                 )
             )
 
-            AnimatedContent(
-                targetState = isSearchActive,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "ContentTransition"
-            ) { searching ->
-                if (searching) {
-                    SearchModeContent(
-                        searchResults = searchResults,
-                        searchQuery = searchQuery,
-                        onFunctionToggle = onFunctionToggle,
-                        onFunctionClick = onFunctionClick
-                    )
-                } else {
-                    if (selectedCategoryName == null) {
-                        MainPage(
-                            categories = categories,
-                            versionInfo = versionInfo,
-                            onCategoryClick = { selectedCategoryName = it.name },
-                            onGithubClick = onGithubClick,
-                            onTelegramClick = onTelegramClick,
-                            onGroupClick = onGroupClick,
-                            onDonateClick = onDonateClick,
-                            listState = mainListState
-                        )
-                    } else {
-                        categories.find { it.name == selectedCategoryName }?.let { category ->
-                            DetailPage(
-                                category = category,
-                                onFunctionToggle = onFunctionToggle,
-                                onFunctionClick = onFunctionClick
-                            )
+            val groups = if (isSearchActive && searchQuery.isNotBlank()) {
+                searchResults.groupBy({ it.second }, { it.first }).map { CategoryData(it.key, it.value) }
+            } else categories
+            LazyColumn(
+                state = if (isSearchActive) rememberLazyListState() else mainListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
+                if (groups.isEmpty()) item { Text("未找到相关功能", color = colors.textSecondary) }
+                items(groups, key = { it.name }) { category ->
+                    Column {
+                        Text(category.name, Modifier.padding(start = 16.dp, bottom = 6.dp),
+                            color = colors.textSecondary, fontSize = 14.sp)
+                        GroupPanel {
+                            category.items.forEachIndexed { index, item ->
+                                if (index > 0) GroupRule()
+                                GroupRow(
+                                    title = item.name,
+                                    detail = if (item.isAvailable) item.description else "当前环境不可用",
+                                    enabled = item.isAvailable,
+                                    checked = item.isEnabled.takeIf { item.showSwitch },
+                                    change = { onFunctionToggle(item.id, it) },
+                                    action = if (item.isClickable) ({ onFunctionClick(item.id) }) else null
+                                )
+                            }
                         }
                     }
+                }
+                if (!isSearchActive) item {
+                    AboutSection(versionInfo, onGithubClick, onTelegramClick, onGroupClick, onDonateClick)
                 }
             }
         }
@@ -209,127 +196,34 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SearchModeContent(
-    searchResults: List<Pair<FunctionData, String>>,
-    searchQuery: String,
-    onFunctionToggle: (String, Boolean) -> Unit,
-    onFunctionClick: (String) -> Unit
-) {
-    val colors = QFunTheme.colors
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(Dimens.PaddingMedium, Dimens.PaddingSmall),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        if (searchQuery.isNotEmpty() && searchResults.isEmpty()) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 80.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "未找到相关功能",
-                        color = colors.textSecondary,
-                        fontSize = 15.sp
-                    )
+internal fun HostOverview(vm: SettingViewModel, features: () -> Unit, scripts: (Boolean) -> Unit) {
+    val items = vm.categories.flatMap { it.items }.filter { it.showSwitch && it.isAvailable }
+    val quick = items.sortedBy { item ->
+        listOf("复读", "精确", "防撤回", "打卡", "续火")
+            .indexOfFirst { item.name.contains(it) }.let { if (it < 0) 5 else it }
+    }.take(5)
+    Box(Modifier.fillMaxSize().background(QFunTheme.colors.background).windowInsetsPadding(WindowInsets.statusBars)) {
+        GlassPage {
+            GlassTitle("QFun", logo = true)
+            GroupPanel { GroupRow("模块已激活", "当前宿主账号", "✓") }
+            GroupPanel {
+                GroupRow("全部功能", value = "已开启 ${items.count { it.isEnabled }} 项", action = features)
+                GroupRule()
+                GroupRow("本地脚本", value = "运行中 ${PluginManager.plugins.count { it.isRunning }} 个",
+                    action = { scripts(false) })
+                GroupRule()
+                GroupRow("运行日志", value = "查看", action = { scripts(true) })
+            }
+            if (quick.isNotEmpty()) GroupPanel {
+                quick.forEachIndexed { index, item ->
+                    if (index > 0) GroupRule()
+                    GroupRow(item.name, checked = item.isEnabled,
+                        change = { vm.toggleFunction(item.id, it) },
+                        action = if (item.isClickable) ({ vm.handleFunctionClick(item.id) }) else null)
                 }
             }
         }
-
-        items(searchResults, key = { it.first.id }) { (item, categoryName) ->
-            val highlightedTitle = HighlightUtils.highlightText(
-                text = item.name,
-                query = searchQuery,
-                highlightColor = colors.accentBlue,
-                baseColor = colors.textPrimary
-            )
-            val highlightedDesc = HighlightUtils.highlightText(
-                text = "[$categoryName] · ${item.description}",
-                query = searchQuery,
-                highlightColor = colors.accentBlue,
-                baseColor = colors.textSecondary
-            )
-
-            SwitchActionCard(
-                title = highlightedTitle,
-                subtitle = highlightedDesc,
-                isChecked = item.isEnabled,
-                onCheckedChange = { onFunctionToggle(item.id, it) },
-                isAvailable = item.isAvailable,
-                showSwitch = item.showSwitch,
-                onClick = if (item.isClickable) { { onFunctionClick(item.id) } } else null
-            )
-        }
-    }
-}
-
-@Composable
-private fun MainPage(
-    categories: List<CategoryData>,
-    versionInfo: String,
-    onCategoryClick: (CategoryData) -> Unit,
-    onGithubClick: () -> Unit,
-    onTelegramClick: () -> Unit,
-    onGroupClick: () -> Unit,
-    onDonateClick: () -> Unit,
-    listState: LazyListState
-) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 32.dp)
-    ) {
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-        items(categories, key = { it.name }) { category ->
-            AnimatedListItem(categories.indexOf(category)) {
-                CategoryCard(
-                    name = category.name,
-                    totalCount = category.items.size,
-                    enabledCount = category.items.count { it.isEnabled },
-                    onClick = { onCategoryClick(category) },
-                    modifier = Modifier.padding(Dimens.PaddingMedium, 6.dp)
-                )
-            }
-        }
-        item {
-            AboutSection(
-                versionInfo = versionInfo,
-                onGithubClick = onGithubClick,
-                onTelegramClick = onTelegramClick,
-                onGroupClick = onGroupClick,
-                onDonateClick = onDonateClick
-            )
-        }
-    }
-}
-
-@Composable
-private fun DetailPage(
-    category: CategoryData,
-    onFunctionToggle: (String, Boolean) -> Unit,
-    onFunctionClick: (String) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(Dimens.PaddingMedium, Dimens.PaddingSmall),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        items(category.items, key = { it.id }) { item ->
-            AnimatedListItem(category.items.indexOf(item)) {
-                SwitchActionCard(
-                    title = item.name,
-                    subtitle = item.description,
-                    isChecked = item.isEnabled,
-                    onCheckedChange = { onFunctionToggle(item.id, it) },
-                    isAvailable = item.isAvailable,
-                    showSwitch = item.showSwitch,
-                    onClick = if (item.isClickable) { { onFunctionClick(item.id) } } else null
-                )
-            }
-        }
+        ConfigDialogOverlay(vm.activeConfigKey, vm::dismissDialog)
     }
 }
 
