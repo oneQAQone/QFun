@@ -18,8 +18,7 @@ extensions.configure<LibraryExtension> {
 
     defaultConfig {
         minSdk = 27
-        lint.targetSdk = 36
-        buildToolsVersion = "36.1.0"
+        lint.targetSdk = 3
     }
 
     compileOptions {

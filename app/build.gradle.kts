@@ -63,6 +63,7 @@ extensions.configure<ApplicationExtension> {
     namespace = "me.yxp.qfun"
     ndkVersion = "30.0.16248370"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "me.yxp.qfun"
