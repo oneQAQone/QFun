@@ -10,6 +10,7 @@ import com.tencent.qqnt.kernel.nativeinterface.MsgRecord
 import me.yxp.qfun.R
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.hook.base.BaseApiHookItem
+import me.yxp.qfun.hook.base.BaseHookItem
 import me.yxp.qfun.hook.base.Listener
 import me.yxp.qfun.plugin.bean.MsgData
 import me.yxp.qfun.utils.dexkit.DexKitTask
@@ -21,10 +22,13 @@ import me.yxp.qfun.utils.qq.QQCurrentEnv
 import me.yxp.qfun.utils.reflect.findMethod
 import me.yxp.qfun.utils.reflect.getObjectByType
 import me.yxp.qfun.utils.reflect.getObjectByTypeOrNull
+import me.yxp.qfun.utils.reflect.instance
 import me.yxp.qfun.utils.reflect.newInstanceWithArgs
 import me.yxp.qfun.utils.reflect.setObjectByType
+import me.yxp.qfun.utils.reflect.toClass
 import org.luckypray.dexkit.query.FindClass
 import org.luckypray.dexkit.query.base.BaseMatcher
+import java.util.WeakHashMap
 
 @HookItemAnnotation("监听消息菜单")
 object OnMenuBuild : BaseApiHookItem<MenuClickListener>(), DexKitTask {
@@ -37,6 +41,8 @@ object OnMenuBuild : BaseApiHookItem<MenuClickListener>(), DexKitTask {
 
         val itemClass = requireClass(MENU_TYPE)
         val itemSuperClass = itemClass.superclass!!
+
+        HostMenuBridge.install(this)
 
         QQCustomMenuExpandableLayout::class.java
             .findMethod {
@@ -128,7 +134,7 @@ object OnMenuBuild : BaseApiHookItem<MenuClickListener>(), DexKitTask {
             } catch (t: Throwable) {
                 LogUtils.e(this, t)
             } finally {
-                expandable.dismiss()
+                HostMenuBridge.closeMenu(expandable, layout)
             }
         }
         return layout
@@ -150,6 +156,54 @@ object OnMenuBuild : BaseApiHookItem<MenuClickListener>(), DexKitTask {
         }
     )
 
+}
+
+private object HostMenuBridge {
+
+    private val clickListeners = WeakHashMap<QQCustomMenuExpandableLayout, View.OnClickListener>()
+
+    private var pressedAnchor: View? = null
+
+    private var restorePressedScale: ((View) -> Unit)? = null
+
+    fun install(hookItem: BaseHookItem) {
+        QQCustomMenuExpandableLayout::class.java
+            .findMethod {
+                name = "setMenuIconClickListener"
+            }.hookBefore(hookItem) { param ->
+                val listener = param.args.getOrNull(0) as? View.OnClickListener ?: return@hookBefore
+                clickListeners[param.thisObject as QQCustomMenuExpandableLayout] = listener
+            }
+
+        runCatching {
+            val menuUtils = "com.tencent.qqnt.aio.menu.MenuUtils".toClass.instance ?: return@runCatching
+            val scale = menuUtils.javaClass.findMethod {
+                returnType = void
+                paramTypes(view, boolean)
+            }
+            restorePressedScale = { anchor -> scale.invoke(menuUtils, anchor, false) }
+            scale.hookBefore(hookItem) { param ->
+                val anchor = param.args.getOrNull(0) as? View ?: return@hookBefore
+                pressedAnchor = if (param.args.getOrNull(1) == true) anchor else null
+            }
+        }.onFailure { LogUtils.e("HostMenuBridge", it) }
+    }
+
+    fun closeMenu(expandable: QQCustomMenuExpandableLayout, itemView: View) {
+        clickListeners[expandable]?.let { listener ->
+            runCatching { listener.onClick(itemView) }.onFailure { LogUtils.e("HostMenuBridge", it) }
+        }
+        expandable.dismiss()
+        releasePressedBubble()
+    }
+
+    private fun releasePressedBubble() {
+        val anchor = pressedAnchor ?: return
+        pressedAnchor = null
+        val pressed = anchor.parent as? View ?: anchor
+        if (pressed.scaleX == 1f && pressed.scaleY == 1f) return
+        restorePressedScale?.invoke(anchor)
+    }
 }
 
 interface MenuClickListener : Listener {
