@@ -58,11 +58,6 @@
     public static void throw*(...);
 }
 
-# Java Objects.requireNonNull 方法没有副作用，可以安全移除
--assumenosideeffects class java.util.Objects {
-    public static ** requireNonNull(...);
-}
-
 #-keep class com.android.dx.** {*;}
 -keep class net.bytebuddy.** {
     *;

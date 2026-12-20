@@ -29,8 +29,7 @@ package bsh;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-import bsh.util.ReferenceCache;
-import bsh.util.ReferenceCache.Type;
+import bsh.util.ValueReferenceMap;
 
 /**
  * A specialized namespace for Blocks (e.g. the body of a "for" statement).
@@ -56,13 +55,9 @@ class BlockNameSpace extends NameSpace {
     /**
      * Weak reference cache for reusable block namespaces
      */
-    private static final ReferenceCache<UniqueBlock, NameSpace> blockspaces
-            = new ReferenceCache<UniqueBlock, NameSpace>(Type.Weak, Type.Weak, 100) {
-        /** Create block namespace based on unique block key as required */
-        protected NameSpace create(UniqueBlock key) {
-            return new BlockNameSpace(key.ns, key.id);
-        }
-    };
+    private static final ValueReferenceMap<UniqueBlock, NameSpace> blockspaces
+            = new ValueReferenceMap<>(key -> new BlockNameSpace(key.ns, key.id),
+            ValueReferenceMap.Type.Weak);
     /**
      * Atomic reuse count per instance.
      */
@@ -219,8 +214,18 @@ class BlockNameSpace extends NameSpace {
          */
         @Override
         public int hashCode() {
-            return ns.hashCode() + id;
+            return 31 * ns.hashCode() + Integer.hashCode(id);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (o == this)
+                return true;
+            else if (o instanceof UniqueBlock) {
+                UniqueBlock ub = (UniqueBlock) o;
+                return ns == ub.ns && id == ub.id;
+            } else
+                return false;
         }
     }
 }
-
