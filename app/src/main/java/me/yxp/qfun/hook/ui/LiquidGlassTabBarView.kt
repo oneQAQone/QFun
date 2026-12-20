@@ -9,8 +9,10 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -166,7 +168,9 @@ fun LiquidGlassTabBarContent(
     currentTag: String,
     badgeTexts: Map<Int, String>,
     pageRootView: View,
-    onTabSelected: (index: Int, tag: String) -> Unit
+    onTabSelected: (index: Int, tag: String) -> Unit,
+    onTabDoubleTap: (index: Int) -> Unit,
+    onTabBadgeBounds: (index: Int, bounds: RectF) -> Unit
 ) {
     val isDark = ThemeUtil.isInNightMode(QQCurrentEnv.qQAppInterface)
     val baseBackdrop = rememberLayerBackdrop()
@@ -175,6 +179,8 @@ fun LiquidGlassTabBarContent(
 
     val sampler = remember { GlassSampler() }
     var redrawTrigger by remember { mutableIntStateOf(0) }
+    val doubleTapTimeout = remember { ViewConfiguration.getDoubleTapTimeout().toLong() }
+    val lastTapAt = remember(tabTags.size) { LongArray(tabTags.size) }
 
     val rootLoc = remember { IntArray(2) }
     val capsuleLoc = remember { IntArray(4) }
@@ -337,8 +343,17 @@ fun LiquidGlassTabBarContent(
             tabTags.forEachIndexed { index, tag ->
                 LiquidBottomTab(
                     onClick = {
+                        val now = SystemClock.uptimeMillis()
+                        val elapsed = if (index in lastTapAt.indices) now - lastTapAt[index] else -1L
+                        val isDoubleTap = elapsed in 60L..doubleTapTimeout
+                        if (index in lastTapAt.indices) {
+                            lastTapAt[index] = if (isDoubleTap) 0L else now
+                        }
                         if (index in tabTags.indices) {
                             onTabSelected(index, tabTags[index])
+                        }
+                        if (isDoubleTap) {
+                            onTabDoubleTap(index)
                         }
                     }
                 ) {
@@ -366,6 +381,13 @@ fun LiquidGlassTabBarContent(
                                         RoundedCornerShape(50)
                                     )
                                     .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    .onGloballyPositioned { coordinates ->
+                                        val bounds = coordinates.boundsInWindow()
+                                        onTabBadgeBounds(
+                                            index,
+                                            RectF(bounds.left, bounds.top, bounds.right, bounds.bottom)
+                                        )
+                                    }
                             ) {
                                 Text(
                                     text = badgeText,
