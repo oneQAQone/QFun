@@ -289,28 +289,34 @@ public class Parser/*@bgen(jjtree)*/ implements ParserTreeConstants, ParserConst
     ParseException createParseException(String message, Exception e) {
         Token errortok = token;
         int line = errortok.beginLine, column = errortok.beginColumn;
-        String mess = (errortok.kind == 0) ? tokenImage[0] : errortok.image;
         return new ParseException("Parse error at line " + line
-                + ", column " + column + " : " + message, e);
+                + ", column " + column + " : " + message, e, line);
     }
 
-    private int getRadix(String s) {
-        if (s.startsWith("0b") || s.startsWith("0B"))
-            return 2;
-        if (s.startsWith("0x") || s.startsWith("0X"))
-            return 16;
-        if (s.startsWith("0") && s.length() > 1)
-            return 8;
-        return 10;
-    }
-
-    private int getStartIdx(int radix) {
-        return radix == 10 ? 0 : radix == 8 ? 1 : 2;
-    }
-
-    Primitive parseIntegral(String s) throws NumberFormatException {
-        int radix = getRadix(s);
-        return new Primitive(new java.math.BigInteger(s.substring(getStartIdx(radix)), radix));
+    // These decimal magnitudes only represent Java's minimum values when the
+    // literal is the direct operand of unary minus (JLS 3.10.1 and 15.15.4).
+    private boolean minimumLiteral(Token minus) throws ParseException {
+        Token next = getToken(1);
+        if (next.kind != INTEGER_LITERAL)
+            return false;
+        String digits = next.image.replace("_", "");
+        Primitive value;
+        if ("2147483648".equals(digits) || "2147483648I".equalsIgnoreCase(digits))
+            value = new Primitive(Integer.MIN_VALUE);
+        else if ("9223372036854775808L".equalsIgnoreCase(digits))
+            value = new Primitive(Long.MIN_VALUE);
+        else if ("32768S".equalsIgnoreCase(digits))
+            value = new Primitive(Short.MIN_VALUE);
+        else if ("128O".equalsIgnoreCase(digits))
+            value = new Primitive(Byte.MIN_VALUE);
+        else
+            return false;
+        BSHLiteral literal = new BSHLiteral(JJTLITERAL);
+        literal.value = value;
+        literal.firstToken = minus;
+        literal.lastToken = jj_consume_token(INTEGER_LITERAL);
+        jjtree.pushNode(literal);
+        return true;
     }
 
     /*
@@ -2465,6 +2471,8 @@ public class Parser/*@bgen(jjtree)*/ implements ParserTreeConstants, ParserConst
                         jj_consume_token(-1);
                         throw new ParseException();
                 }
+                if (t.kind == MINUS && minimumLiteral(t))
+                    break;
                 UnaryExpression();
                 BSHUnaryExpression jjtn001 = new BSHUnaryExpression(JJTUNARYEXPRESSION);
                 boolean jjtc001 = true;
@@ -3194,9 +3202,6 @@ public class Parser/*@bgen(jjtree)*/ implements ParserTreeConstants, ParserConst
         jjtreeOpenNodeScope(jjtn000);
         Token x;
         boolean b;
-        String literal;
-        char ch;
-        int last;
         try {
             switch (jj_ntk == -1 ? jj_ntk_f() : jj_ntk) {
                 case INTEGER_LITERAL: {
@@ -3206,15 +3211,8 @@ public class Parser/*@bgen(jjtree)*/ implements ParserTreeConstants, ParserConst
                     if (jjtree.nodeCreated()) {
                         jjtreeCloseNodeScope(jjtn000);
                     }
-                    literal = x.image.replaceAll("_", "");
-                    last = literal.length() - 1;
-                    ch = literal.charAt(last);
                     try {
-                        if (Types.Suffix.isIntegral(ch))
-                            jjtn000.value = parseIntegral(literal.substring(0, last))
-                                    .castToType(Types.Suffix.getIntegralType(ch), 0);
-                        else
-                            jjtn000.value = Primitive.shrinkWrap(parseIntegral(literal).getValue());
+                        jjtn000.value = NumericLiterals.parseIntegral(x.image);
                     } catch (NumberFormatException e) {
                         throw createParseException(e.getMessage(), e);
                     }
@@ -3227,15 +3225,8 @@ public class Parser/*@bgen(jjtree)*/ implements ParserTreeConstants, ParserConst
                     if (jjtree.nodeCreated()) {
                         jjtreeCloseNodeScope(jjtn000);
                     }
-                    literal = x.image;
-                    last = literal.length() - 1;
-                    ch = literal.charAt(last);
                     try {
-                        if (Types.Suffix.isFloatingPoint(ch))
-                            jjtn000.value = new Primitive(new java.math.BigDecimal(literal.substring(0, last)))
-                                    .castToType(Types.Suffix.getFloatingPointType(ch), 0);
-                        else
-                            jjtn000.value = Primitive.shrinkWrap(new java.math.BigDecimal(literal));
+                        jjtn000.value = NumericLiterals.parseFloating(x.image);
                     } catch (NumberFormatException e) {
                         throw createParseException(e.getMessage(), e);
                     }

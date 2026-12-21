@@ -2329,6 +2329,9 @@ public class ParserTokenManager implements ParserConstants {
                     input_stream.backup(curPos - jjmatchedPos - 1);
                 if ((jjtoToken[jjmatchedKind >> 6] & (1L << (jjmatchedKind & 077))) != 0L) {
                     matchedToken = jjFillToken();
+                    if ((jjmatchedKind == INTEGER_LITERAL || jjmatchedKind == FLOATING_POINT_LITERAL)
+                            && curPos > jjmatchedPos + 1 && ".pPxXeEfFdD_89".indexOf(curChar) >= 0)
+                        NumericLiterals.completeNumber(matchedToken, input_stream);
                     matchedToken.specialToken = specialToken;
                     return matchedToken;
                 } else {

@@ -58,23 +58,18 @@ class BSHUnaryExpression extends SimpleNode implements ParserConstants {
     private Object lhsUnaryOperation(LHS lhs, boolean strictJava)
             throws UtilEvalError {
         Interpreter.debug("lhsUnaryOperation");
-        Object prevalue, postvalue;
-        prevalue = lhs.getValue();
-        postvalue = unaryOperation(prevalue, kind);
-
-        Object retVal;
-        if (postfix)
-            retVal = prevalue;
-        else
-            retVal = postvalue;
-
+        Object prevalue = lhs.getValue();
+        Object postvalue = unaryOperation(prevalue, kind);
+        // The value of ++x has the type of the variable, including boxing.
+        if (!(prevalue instanceof Primitive))
+            postvalue = Primitive.unwrap(postvalue);
         lhs.assign(postvalue, strictJava);
-        return retVal;
+        return postfix ? prevalue : postvalue;
     }
 
     private Object unaryOperation(Object op, int kind) throws UtilEvalError {
-        if (op instanceof Boolean)
-            op = (Boolean) op ? Primitive.TRUE : Primitive.FALSE;
+        if (op != null && Primitive.isWrapperType(op.getClass()))
+            op = Primitive.wrap(op, Primitive.unboxType(op.getClass()));
 
         if (!(op instanceof Primitive))
             throw new UtilEvalError("Unary operation " + tokenImage[kind]

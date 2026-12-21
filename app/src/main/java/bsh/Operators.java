@@ -23,8 +23,6 @@ import java.util.List;
 
 class Operators implements ParserConstants {
 
-    private static final List<Integer> OVERFLOW_OPS
-            = Arrays.asList(PLUS, MINUS, STAR, POWER);
     private static final List<Integer> COMPARABLE_OPS
             = Arrays.asList(LT, LTX, GT, GTX, EQ, LE, LEX, GE, GEX, NE);
 
@@ -140,11 +138,8 @@ class Operators implements ParserConstants {
     }
 
     /**
-     * Perform a binary operation on two Primitives or wrapper types.
-     * If both original args were Primitives return a Primitive result
-     * else it was mixed (wrapper/primitive) return the wrapper type.
-     * The exception is for boolean operations where we will return the
-     * primitive type either way.
+     * Numeric operators unbox Java wrappers. Their results are primitives,
+     * including when one or both operands came from a boxed Java value.
      */
     public static Object binaryOperation(Object obj1, Object obj2, int kind)
             throws UtilEvalError {
@@ -154,6 +149,14 @@ class Operators implements ParserConstants {
         Object rhs = Primitive.unwrap(obj2);
 
         if (Types.isNumeric(lhs) && Types.isNumeric(rhs)) {
+            // Shift operands undergo unary promotion independently. A long
+            // distance must never turn a 32-bit shift into a 64-bit shift.
+            if (isShift(kind)) {
+                if (Types.isFloatingpoint(lhs) || Types.isFloatingpoint(rhs))
+                    throw new UtilEvalError("Can't shift floatingpoint values");
+                if (!(lhs instanceof BigInteger))
+                    rhs = promoteToInteger(rhs).intValue();
+            }
             Object[] operands = promotePrimitives(lhs, rhs);
             lhs = operands[0];
             rhs = operands[1];
@@ -167,22 +170,20 @@ class Operators implements ParserConstants {
         try {
             result = binaryOperationImpl(lhs, rhs, kind);
         } catch (ArithmeticException e) {
-            throw new UtilTargetError("Arithemetic Exception in binary op", e);
+            throw new UtilTargetError("Arithmetic exception in binary operation", e);
         }
 
         if (result instanceof Boolean)
             return ((Boolean) result).booleanValue() ? Primitive.TRUE : Primitive.FALSE;
 
-        // If both original args were Primitives return a Primitive result
-        // else it was mixed (wrapper/primitive) return the wrapper type
-        // Exception is for boolean result, return the primitive
-        if (obj1 instanceof Primitive && obj2 instanceof Primitive)
-            if (Types.isFloatingpoint(result) && lhs.getClass() == BigDecimal.class)
-                return Primitive.wrap(result, result.getClass());
-            else
-                return Primitive.shrinkWrap(result);
+        // The promoted operand types determine the result type even when its
+        // value happens to fit into a smaller type (notably for overloading).
+        return Primitive.wrap(result, Primitive.unboxType(result.getClass()));
+    }
 
-        return Primitive.shrinkWrap(result).getValue();
+    private static boolean isShift(int kind) {
+        return kind == LSHIFT || kind == LSHIFTX || kind == RSIGNEDSHIFT
+                || kind == RSIGNEDSHIFTX || kind == RUNSIGNEDSHIFT || kind == RUNSIGNEDSHIFTX;
     }
 
     @SuppressWarnings("unchecked")
@@ -192,20 +193,38 @@ class Operators implements ParserConstants {
             return ((Comparable<T>) lhs).compareTo(rhs);
         if (lhs instanceof Boolean)
             return booleanBinaryOperation((Boolean) lhs, (Boolean) rhs, kind);
-        if (COMPARABLE_OPS.contains(kind))
+        if (COMPARABLE_OPS.contains(kind)) {
+            if (lhs instanceof Double || lhs instanceof Float)
+                return floatingComparison(((Number) lhs).doubleValue(), ((Number) rhs).doubleValue(), kind);
             return comparableBinaryBooleanOperations((Comparable<T>) lhs, rhs, kind);
+        }
         if (lhs instanceof BigInteger)
             return bigIntegerBinaryOperation((BigInteger) lhs, (BigInteger) rhs, kind);
         if (lhs instanceof BigDecimal)
             return bigDecimalBinaryOperation((BigDecimal) lhs, (BigDecimal) rhs, kind);
-        if (Types.isFloatingpoint(lhs))
-            if (lhs instanceof Float)
-                return floatBinaryOperation((Float) lhs, (Float) rhs, kind);
-            else
-                return doubleBinaryOperation((Double) lhs, (Double) rhs, kind);
-        if (lhs instanceof Number)
+        if (lhs instanceof Float)
+            return floatBinaryOperation((Float) lhs, (Float) rhs, kind);
+        if (lhs instanceof Double)
+            return doubleBinaryOperation((Double) lhs, (Double) rhs, kind);
+        if (lhs instanceof Integer)
+            return intBinaryOperation((Integer) lhs, (Integer) rhs, kind);
+        if (lhs instanceof Long)
             return longBinaryOperation((Long) lhs, (Long) rhs, kind);
         throw new UtilEvalError("Invalid types in binary operator");
+    }
+
+    // Float.compareTo and Double.compareTo impose a total order on NaN and
+    // signed zero. Java's primitive equality and relational operators do not.
+    private static boolean floatingComparison(double lhs, double rhs, int kind) {
+        return switch (kind) {
+            case LT, LTX -> lhs < rhs;
+            case GT, GTX -> lhs > rhs;
+            case LE, LEX -> lhs <= rhs;
+            case GE, GEX -> lhs >= rhs;
+            case EQ -> lhs == rhs;
+            case NE -> lhs != rhs;
+            default -> throw new InterpreterError("Invalid floating-point comparison");
+        };
     }
 
     static Boolean booleanBinaryOperation(Boolean B1, Boolean B2, int kind) {
@@ -275,74 +294,64 @@ class Operators implements ParserConstants {
         }
     }
 
-    // returns Object covering both Long and Boolean return types
-    static Object longBinaryOperation(long lhs, long rhs, int kind) {
-        switch (kind) {
-            // arithmetic
-            case PLUS:
-                if (lhs > 0 && (Long.MAX_VALUE - lhs) < rhs)
-                    break;
-                return lhs + rhs;
-
-            case MINUS:
-                if (lhs < 0 && (Long.MIN_VALUE - lhs) > -rhs)
-                    break;
-                return lhs - rhs;
-
-            case STAR:
-                if (lhs != 0 && Long.MAX_VALUE / lhs < rhs)
-                    break;
-                return lhs * rhs;
-
-            case SLASH:
-                return lhs / rhs;
-
-            case MOD:
-            case MODX:
-                return lhs % rhs;
-
-            case POWER:
-            case POWERX:
-                double check = Math.pow(lhs, rhs);
-                BigInteger bi = BigDecimal.valueOf(check).toBigInteger();
-                if (bi.compareTo(Primitive.LONG_MIN) >= 0 && bi.compareTo(Primitive.LONG_MAX) <= 0)
-                    return (long) check;
-                break;
-
-            // bitwise
-            case LSHIFT:
-            case LSHIFTX:
-                return lhs << rhs;
-
-            case RSIGNEDSHIFT:
-            case RSIGNEDSHIFTX:
-                return lhs >> rhs;
-
-            case RUNSIGNEDSHIFT:
-            case RUNSIGNEDSHIFTX:
-                return lhs >>> rhs;
-
-            case BIT_AND:
-            case BIT_ANDX:
-                return lhs & rhs;
-
-            case BIT_OR:
-            case BIT_ORX:
-                return lhs | rhs;
-
-            case XOR:
-            case XORX:
-                return lhs ^ rhs;
-
-        }
-        if (OVERFLOW_OPS.contains(kind))
-            return bigIntegerBinaryOperation(BigInteger.valueOf(lhs), BigInteger.valueOf(rhs), kind);
-
-        throw new InterpreterError(
-                "Unimplemented binary long operator");
+    private static Object intBinaryOperation(int lhs, int rhs, int kind) {
+        return switch (kind) {
+            case PLUS -> lhs + rhs;
+            case MINUS -> lhs - rhs;
+            case STAR -> lhs * rhs;
+            case SLASH -> lhs / rhs;
+            case MOD, MODX -> lhs % rhs;
+            case POWER, POWERX -> integralPower(lhs, rhs);
+            case LSHIFT, LSHIFTX -> lhs << rhs;
+            case RSIGNEDSHIFT, RSIGNEDSHIFTX -> lhs >> rhs;
+            case RUNSIGNEDSHIFT, RUNSIGNEDSHIFTX -> lhs >>> rhs;
+            case BIT_AND, BIT_ANDX -> lhs & rhs;
+            case BIT_OR, BIT_ORX -> lhs | rhs;
+            case XOR, XORX -> lhs ^ rhs;
+            default -> throw new InterpreterError("Invalid integer operator");
+        };
     }
 
-    // returns Object covering both Integer and Boolean return types
+    static Object longBinaryOperation(long lhs, long rhs, int kind) {
+        return switch (kind) {
+            case PLUS -> lhs + rhs;
+            case MINUS -> lhs - rhs;
+            case STAR -> lhs * rhs;
+            case SLASH -> lhs / rhs;
+            case MOD, MODX -> lhs % rhs;
+            case POWER, POWERX -> integralPower(lhs, rhs);
+            case LSHIFT, LSHIFTX -> lhs << rhs;
+            case RSIGNEDSHIFT, RSIGNEDSHIFTX -> lhs >> rhs;
+            case RUNSIGNEDSHIFT, RUNSIGNEDSHIFTX -> lhs >>> rhs;
+            case BIT_AND, BIT_ANDX -> lhs & rhs;
+            case BIT_OR, BIT_ORX -> lhs | rhs;
+            case XOR, XORX -> lhs ^ rhs;
+            default -> throw new InterpreterError("Invalid long operator");
+        };
+    }
+
+    // BeanShell's ** operator supports results wider than a long. Avoid the
+    // rounding error of routing an integral power through a double first.
+    private static Object integralPower(long base, long exponent) {
+        if (base == 1 || exponent == 0)
+            return 1;
+        if (base == -1)
+            return (exponent & 1) == 0 ? 1 : -1;
+        if (base == 0 && exponent < 0)
+            throw new ArithmeticException("Zero cannot be raised to a negative power");
+        if (base == 0 || exponent < 0)
+            return 0;
+        BigInteger result = BigInteger.valueOf(base).pow(Math.toIntExact(exponent));
+        return Primitive.shrinkWrap(result).getValue();
+    }
+
+    // BigInteger.intValueExact() is only available from Android API 31.
+    private static int exactInt(BigInteger value) {
+        if (value.bitLength() >= Integer.SIZE)
+            throw new ArithmeticException("Integer out of range: " + value);
+        return value.intValue();
+    }
+
     static Object bigIntegerBinaryOperation(BigInteger lhs, BigInteger rhs, int kind) {
 
         switch (kind) {
@@ -361,29 +370,30 @@ class Operators implements ParserConstants {
 
             case MOD:
             case MODX:
-                return lhs.mod(rhs);
+                return lhs.remainder(rhs);
 
             case POWER:
             case POWERX:
-                return lhs.pow(rhs.intValue());
+                return lhs.pow(exactInt(rhs));
 
             // bitwise
             case LSHIFT:
             case LSHIFTX:
-                return lhs.shiftLeft(rhs.intValue());
+                return lhs.shiftLeft(exactInt(rhs));
 
             case RSIGNEDSHIFT:
             case RSIGNEDSHIFTX:
-                return lhs.shiftRight(rhs.intValue());
+                return lhs.shiftRight(exactInt(rhs));
 
             case RUNSIGNEDSHIFT:
             case RUNSIGNEDSHIFTX:
-                if (lhs.signum() >= 0)
-                    return lhs.shiftRight(rhs.intValue());
+                int distance = exactInt(rhs);
+                if (lhs.signum() >= 0 || distance == 0)
+                    return lhs.shiftRight(distance);
                 BigInteger opener = BigInteger.ONE.shiftLeft(lhs.toString(2).length() + 1);
                 BigInteger opened = lhs.subtract(opener);
-                BigInteger mask = opener.subtract(BigInteger.ONE).shiftRight(rhs.intValue() + 1);
-                return opened.shiftRight(rhs.intValue()).and(mask);
+                BigInteger mask = opener.subtract(BigInteger.ONE).shiftRight(distance).shiftRight(1);
+                return opened.shiftRight(distance).and(mask);
 
 
             case BIT_AND:
@@ -403,109 +413,30 @@ class Operators implements ParserConstants {
                 "Unimplemented binary integer operator");
     }
 
-    // returns Object covering both Float and Boolean return types
-    static Object floatBinaryOperation(float lhs, float rhs, int kind)
-            throws UtilEvalError {
-        switch (kind) {
-            // arithmetic
-            case PLUS:
-                if (lhs > 0d && (Float.MAX_VALUE - lhs) < rhs)
-                    break;
-                return lhs + rhs;
-
-            case MINUS:
-                if (lhs < 0d && (-Float.MAX_VALUE - lhs) > -rhs)
-                    break;
-                return lhs - rhs;
-
-            case STAR:
-                if (lhs != 0 && Float.MAX_VALUE / lhs < rhs)
-                    break;
-                return lhs * rhs;
-
-            case SLASH:
-                return lhs / rhs;
-
-            case MOD:
-            case MODX:
-                return lhs % rhs;
-
-            case POWER:
-            case POWERX:
-                double check = Math.pow(lhs, rhs);
-                if (Double.isInfinite(check))
-                    break;
-                return check;
-
-            // can't shift floating-point values
-            case LSHIFT:
-            case LSHIFTX:
-            case RSIGNEDSHIFT:
-            case RSIGNEDSHIFTX:
-            case RUNSIGNEDSHIFT:
-            case RUNSIGNEDSHIFTX:
-                throw new UtilEvalError("Can't shift floatingpoint values");
-
-        }
-        if (OVERFLOW_OPS.contains(kind))
-            return bigDecimalBinaryOperation(BigDecimal.valueOf(lhs), BigDecimal.valueOf(rhs), kind);
-
-        throw new InterpreterError(
-                "Unimplemented binary double operator");
+    static Object floatBinaryOperation(float lhs, float rhs, int kind) throws UtilEvalError {
+        return switch (kind) {
+            case PLUS -> lhs + rhs;
+            case MINUS -> lhs - rhs;
+            case STAR -> lhs * rhs;
+            case SLASH -> lhs / rhs;
+            case MOD, MODX -> lhs % rhs;
+            case POWER, POWERX -> Math.pow(lhs, rhs);
+            default -> throw new UtilEvalError("Invalid operator for float: " + tokenImage[kind]);
+        };
     }
 
-    // returns Object covering both Double and Boolean return types
-    static Object doubleBinaryOperation(double lhs, double rhs, int kind)
-            throws UtilEvalError {
-        switch (kind) {
-            // arithmetic
-            case PLUS:
-                if (lhs > 0d && (Double.MAX_VALUE - lhs) < rhs)
-                    break;
-                return lhs + rhs;
-
-            case MINUS:
-                if (lhs < 0d && (-Double.MAX_VALUE - lhs) > -rhs)
-                    break;
-                return lhs - rhs;
-
-            case STAR:
-                if (lhs != 0 && Double.MAX_VALUE / lhs < rhs)
-                    break;
-                return lhs * rhs;
-
-            case SLASH:
-                return lhs / rhs;
-
-            case MOD:
-            case MODX:
-                return lhs % rhs;
-
-            case POWER:
-            case POWERX:
-                double check = Math.pow(lhs, rhs);
-                if (Double.isInfinite(check))
-                    break;
-                return check;
-
-            // can't shift floating-point values
-            case LSHIFT:
-            case LSHIFTX:
-            case RSIGNEDSHIFT:
-            case RSIGNEDSHIFTX:
-            case RUNSIGNEDSHIFT:
-            case RUNSIGNEDSHIFTX:
-                throw new UtilEvalError("Can't shift floatingpoint values");
-
-        }
-        if (OVERFLOW_OPS.contains(kind))
-            return bigDecimalBinaryOperation(BigDecimal.valueOf(lhs), BigDecimal.valueOf(rhs), kind);
-
-        throw new InterpreterError(
-                "Unimplemented binary double operator");
+    static Object doubleBinaryOperation(double lhs, double rhs, int kind) throws UtilEvalError {
+        return switch (kind) {
+            case PLUS -> lhs + rhs;
+            case MINUS -> lhs - rhs;
+            case STAR -> lhs * rhs;
+            case SLASH -> lhs / rhs;
+            case MOD, MODX -> lhs % rhs;
+            case POWER, POWERX -> Math.pow(lhs, rhs);
+            default -> throw new UtilEvalError("Invalid operator for double: " + tokenImage[kind]);
+        };
     }
 
-    // returns Object covering both Long and Boolean return types
     static Object bigDecimalBinaryOperation(BigDecimal lhs, BigDecimal rhs, int kind)
             throws UtilEvalError {
         switch (kind) {
@@ -528,7 +459,7 @@ class Operators implements ParserConstants {
 
             case POWER:
             case POWERX:
-                return lhs.pow(rhs.intValue());
+                return lhs.pow(rhs.intValueExact());
 
             // can't shift floats
             case LSHIFT:
@@ -564,31 +495,20 @@ class Operators implements ParserConstants {
         Number lnum = promoteToInteger(lhs);
         Number rnum = promoteToInteger(rhs);
 
-        if (lhs instanceof BigDecimal) {
-            if (!(rhs instanceof BigDecimal))
-                rhs = Primitive.castNumber(BigDecimal.class, rnum);
-        } else if (rhs instanceof BigDecimal) {
-            lhs = Primitive.castNumber(BigDecimal.class, lnum);
-        } else if (Types.isFloatingpoint(lhs) || Types.isFloatingpoint(rhs)) {
-            if (!(lhs instanceof Float && rhs instanceof Float)) {
-                if (!(lhs instanceof Double))
-                    lhs = Double.valueOf(lnum.doubleValue());
-                if (!(rhs instanceof Double))
-                    rhs = Double.valueOf(rnum.doubleValue());
-            }
-        } else if (lhs instanceof BigInteger) {
-            if (!(rhs instanceof BigInteger))
-                rhs = Primitive.castNumber(BigInteger.class, rnum);
-        } else if (rhs instanceof BigInteger) {
-            lhs = Primitive.castNumber(BigInteger.class, lnum);
-        } else {
-            if (!(lhs instanceof Long))
-                lhs = Long.valueOf(lnum.longValue());
-            if (!(rhs instanceof Long))
-                rhs = Long.valueOf(rnum.longValue());
-        }
-
-        return new Object[]{lhs, rhs};
+        if (lnum instanceof BigDecimal || rnum instanceof BigDecimal)
+            return new Object[]{Primitive.castNumber(BigDecimal.class, lnum),
+                    Primitive.castNumber(BigDecimal.class, rnum)};
+        if (lnum instanceof Double || rnum instanceof Double)
+            return new Object[]{lnum.doubleValue(), rnum.doubleValue()};
+        if (lnum instanceof Float || rnum instanceof Float)
+            return new Object[]{lnum.floatValue(), rnum.floatValue()};
+        if (lnum instanceof BigInteger || rnum instanceof BigInteger)
+            return new Object[]{Primitive.castNumber(BigInteger.class, lnum),
+                    Primitive.castNumber(BigInteger.class, rnum)};
+        if (lnum instanceof Integer && rnum instanceof Integer)
+            return new Object[]{lnum, rnum};
+        // Preserve longValue() for other Number implementations supplied by Java.
+        return new Object[]{lnum.longValue(), rnum.longValue()};
     }
 
     public static Primitive unaryOperation(Primitive val, int kind)

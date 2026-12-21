@@ -55,7 +55,7 @@ class BSHCastExpression extends SimpleNode {
         // TODO: need to add isJavaCastable() test for strictJava
         // (as opposed to isJavaAssignable())
         try {
-            return Types.castObject(fromValue, toType, Types.CAST);
+            return Types.explicitCast(fromValue, toType);
         } catch (UtilEvalError e) {
             throw e.toEvalError(this, callstack);
         }
