@@ -69,81 +69,41 @@ class BSHAssignment extends SimpleNode implements ParserConstants {
             throw new EvalException("illegal void assignment", this, callstack);
 
         try {
-            switch (operator) {
-                case ASSIGN:
-                    if (lhs.isFinal()) {
-                        lhs.getVariable().setValue(rhs, Variable.ASSIGNMENT);
-                        return rhs;
-                    }
-                    return lhs.assign(rhs, strictJava);
-
-                case NULLCOALESCEASSIGN:
-                    // we already know lhs is null
-                    return lhs.assign(rhs, strictJava);
-
-                case PLUSASSIGN:
-                    if (Primitive.NULL == lhsValue && lhs.getType() == String.class)
-                        lhsValue = "null";
-                    return lhs.assign(
-                            operation(lhsValue, rhs, PLUS), strictJava);
-
-                case MINUSASSIGN:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, MINUS), strictJava);
-
-                case STARASSIGN:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, STAR), strictJava);
-
-                case SLASHASSIGN:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, SLASH), strictJava);
-
-                case ANDASSIGN:
-                case ANDASSIGNX:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, BIT_AND), strictJava);
-
-                case ORASSIGN:
-                case ORASSIGNX:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, BIT_OR), strictJava);
-
-                case XORASSIGN:
-                case XORASSIGNX:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, XOR), strictJava);
-
-                case MODASSIGN:
-                case MODASSIGNX:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, MOD), strictJava);
-
-                case POWERASSIGN:
-                case POWERASSIGNX:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, POWER), strictJava);
-
-                case LSHIFTASSIGN:
-                case LSHIFTASSIGNX:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, LSHIFT), strictJava);
-
-                case RSIGNEDSHIFTASSIGN:
-                case RSIGNEDSHIFTASSIGNX:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, RSIGNEDSHIFT), strictJava);
-
-                case RUNSIGNEDSHIFTASSIGN:
-                case RUNSIGNEDSHIFTASSIGNX:
-                    return lhs.assign(
-                            operation(lhsValue, rhs, RUNSIGNEDSHIFT),
-                            strictJava);
-
-                default:
-                    throw new InterpreterError(
-                            "unimplemented operator in assignment BSH");
+            if (operator == ASSIGN || operator == NULLCOALESCEASSIGN) {
+                if (operator == ASSIGN && lhs.isFinal()) {
+                    lhs.getVariable().setValue(rhs, Variable.ASSIGNMENT);
+                    return rhs;
+                }
+                return lhs.assign(rhs, strictJava);
             }
+
+            int kind = switch (operator) {
+                case PLUSASSIGN -> PLUS;
+                case MINUSASSIGN -> MINUS;
+                case STARASSIGN -> STAR;
+                case SLASHASSIGN -> SLASH;
+                case ANDASSIGN, ANDASSIGNX -> BIT_AND;
+                case ORASSIGN, ORASSIGNX -> BIT_OR;
+                case XORASSIGN, XORASSIGNX -> XOR;
+                case MODASSIGN, MODASSIGNX -> MOD;
+                case POWERASSIGN, POWERASSIGNX -> POWER;
+                case LSHIFTASSIGN, LSHIFTASSIGNX -> LSHIFT;
+                case RSIGNEDSHIFTASSIGN, RSIGNEDSHIFTASSIGNX -> RSIGNEDSHIFT;
+                case RUNSIGNEDSHIFTASSIGN, RUNSIGNEDSHIFTASSIGNX -> RUNSIGNEDSHIFT;
+                default -> throw new InterpreterError("Unimplemented assignment operator");
+            };
+            if (kind == PLUS && lhsValue == Primitive.NULL && lhs.getType() == String.class)
+                lhsValue = "null";
+
+            Object result = operation(lhsValue, rhs, kind);
+            // E1 op= E2 includes a cast back to E1's type (JLS 15.26.2).
+            // Untyped variables and collection elements may still change type.
+            if (Types.isNumeric(Primitive.unwrap(result))) {
+                Class<?> target = lhs.getDeclaredType();
+                if (target != Types.getType(result) && Types.isJavaNumericType(target))
+                    result = Types.explicitCast(result, target);
+            }
+            return lhs.assign(result, strictJava);
         } catch (UtilEvalError e) {
             throw e.toEvalError(this, callstack);
         }

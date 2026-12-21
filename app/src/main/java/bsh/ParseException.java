@@ -46,6 +46,7 @@ public class ParseException extends EvalError {
     private static final long serialVersionUID = 1L;
 
     private static String sourceFile = null;
+    private int errorLine = -1;
     /**
      * This is the last token that has been consumed successfully. If
      * this object has been created due to a parse error, the token
@@ -101,6 +102,11 @@ public class ParseException extends EvalError {
 
     public ParseException(String message, Throwable cause) {
         super(message, null, null, cause);
+    }
+
+    ParseException(String message, Throwable cause, int line) {
+        this(message, cause);
+        errorLine = line;
     }
 
     /**
@@ -205,7 +211,7 @@ public class ParseException extends EvalError {
 
     @Override
     public int getErrorLineNumber() {
-        return currentToken.next.beginLine;
+        return currentToken == null || currentToken.next == null ? errorLine : currentToken.next.beginLine;
     }
 
     @Override
@@ -214,6 +220,9 @@ public class ParseException extends EvalError {
     }
 
     public String getMessage() {
+        // Literal conversion errors carry a message, not a JavaCC lookahead token.
+        if (currentToken == null)
+            return getRawMessage();
         return ParseException.initialise(currentToken, expectedTokenSequences, tokenImage);
     }
 

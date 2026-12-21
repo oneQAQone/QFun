@@ -211,6 +211,19 @@ class LHS implements ParserConstants, Serializable {
         }
     }
 
+    /** Only declared storage constrains the result of op=. Never call a getter twice. */
+    Class<?> getDeclaredType() throws UtilEvalError {
+        if (type == FIELD && field != null)
+            return field.getReturnType();
+        if (type == INDEX && object.getClass().isArray())
+            return object.getClass().getComponentType();
+        if (type == VARIABLE) {
+            Variable variable = nameSpace.getVariableImpl(varName, !localVar);
+            return variable != null ? variable.getType() : null;
+        }
+        return null;
+    }
+
     public boolean isStatic() {
         if (null != field)
             return field.isStatic();

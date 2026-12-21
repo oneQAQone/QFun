@@ -165,9 +165,9 @@ public final class Primitive implements Serializable {
         if (Types.isFloatingpoint(number)) {
             if (number instanceof Float)
                 return new Primitive(value.floatValue());
-            if (!Double.isInfinite(value.doubleValue()))
-                return new Primitive(value.doubleValue());
-            return new Primitive((BigDecimal) number);
+            if (number instanceof BigDecimal && Double.isInfinite(value.doubleValue()))
+                return new Primitive((BigDecimal) number);
+            return new Primitive(value.doubleValue());
         }
         BigInteger bi = number instanceof BigInteger
                 ? (BigInteger) number : BigInteger.valueOf(value.longValue());
@@ -431,66 +431,52 @@ public final class Primitive implements Serializable {
         return castNumber(toType, (Number) value);
     }
 
+    /** Checked conversion used by assignments, initializers and reflective calls. */
     static Object castNumber(Class<?> toType, Number number) {
-        if (toType.isInstance(number) || toType == unboxType(number.getClass()))
+        if (toType.isInstance(number) || toType == wrapperMap.get(number.getClass()))
             return number;
-        if ((toType == Byte.class || toType == Byte.TYPE)
-                && number.shortValue() <= 0xff && number.shortValue() >= Byte.MIN_VALUE)
-            return number.byteValue();
-        if ((toType == Short.class || toType == Short.TYPE)
-                && number.intValue() <= Short.MAX_VALUE && number.intValue() >= Short.MIN_VALUE)
-            return number.shortValue();
-        if ((toType == Character.class || toType == Character.TYPE)
-                && number.intValue() <= (int) Character.MAX_VALUE && number.intValue() >= (int) Character.MIN_VALUE)
-            return (char) number.intValue();
-        if ((toType == Integer.class || toType == Integer.TYPE)
-                && number.longValue() <= Integer.MAX_VALUE && number.longValue() >= Integer.MIN_VALUE)
-            if (number instanceof Byte)
-                return Byte.toUnsignedInt(number.byteValue());
-            else
-                return number.intValue();
-        if ((toType == Float.class || toType == Float.TYPE)
-                && !Float.isInfinite(number.floatValue()))
+        if (toType == Float.class || toType == Float.TYPE)
             return number.floatValue();
-        if ((toType == Double.class || toType == Double.TYPE)
-                && !Double.isInfinite(number.doubleValue()))
+        if (toType == Double.class || toType == Double.TYPE)
             return number.doubleValue();
 
-        if (number.doubleValue() == 0) {
-            if (toType == Long.class || toType == Long.TYPE)
-                return 0L;
-            if (toType == BigInteger.class)
-                return BigInteger.ZERO;
-            if (toType == BigDecimal.class)
-                return BigDecimal.ZERO.setScale(1);
-        } else if (number.doubleValue() == 1) {
-            if (toType == Long.class || toType == Long.TYPE)
-                return 1L;
-            if (toType == BigInteger.class)
-                return BigInteger.ONE;
-            if (toType == BigDecimal.class)
-                return BigDecimal.ONE.setScale(1);
-        } else if (toType == BigDecimal.class) {
+        if (toType == BigDecimal.class) {
             if (number instanceof BigInteger)
                 return new BigDecimal((BigInteger) number).setScale(1);
             if (Types.isFloatingpoint(number))
                 return BigDecimal.valueOf(number.doubleValue());
-            return new BigDecimal(number.longValue()).setScale(1);
-        } else {
-            BigInteger bi = null;
-            if (number instanceof BigInteger)
-                bi = (BigInteger) number;
-            else if (number instanceof BigDecimal)
-                bi = ((BigDecimal) number).toBigInteger();
-            else if (Types.isFloatingpoint(number))
-                bi = BigDecimal.valueOf(number.doubleValue()).toBigInteger();
-            else
-                bi = BigInteger.valueOf(number.longValue());
-            if ((toType == Long.class || toType == Long.TYPE)
-                    && bi.compareTo(LONG_MIN) >= 0 && bi.compareTo(LONG_MAX) <= 0)
-                return number.longValue();
-            if (toType == BigInteger.class)
-                return bi;
+            return BigDecimal.valueOf(number.longValue()).setScale(1);
+        }
+
+        // Check the original magnitude, not a shortValue/intValue which may
+        // already have discarded high bits. Keep the common integral path cheap.
+        if (number instanceof BigDecimal)
+            number = ((BigDecimal) number).toBigInteger();
+        else if (number instanceof Float || number instanceof Double) {
+            if (!Double.isFinite(number.doubleValue()))
+                throw new InterpreterError("cannot assign number " + number + " to type " + toType.getSimpleName());
+            number = BigDecimal.valueOf(number.doubleValue()).toBigInteger();
+        }
+        if (toType == BigInteger.class)
+            return number instanceof BigInteger ? number : BigInteger.valueOf(number.longValue());
+        if (!(number instanceof BigInteger) || ((BigInteger) number).bitLength() < Long.SIZE) {
+            long value = number.longValue();
+            if (toType == Long.class || toType == Long.TYPE)
+                return value;
+            if ((toType == Integer.class || toType == Integer.TYPE)
+                    && value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE)
+                return (int) value;
+            if ((toType == Character.class || toType == Character.TYPE)
+                    && value >= Character.MIN_VALUE && value <= Character.MAX_VALUE)
+                return (char) value;
+            if ((toType == Short.class || toType == Short.TYPE)
+                    && value >= Short.MIN_VALUE && value <= Short.MAX_VALUE)
+                return (short) value;
+            // Keep BeanShell's unsigned byte input convention. Widening a stored
+            // byte back to int still sign-extends, as in ordinary Java arithmetic.
+            if ((toType == Byte.class || toType == Byte.TYPE)
+                    && value >= Byte.MIN_VALUE && value <= 0xff)
+                return (byte) value;
         }
         throw new InterpreterError("cannot assign number " + number + " to type " + toType.getSimpleName());
     }

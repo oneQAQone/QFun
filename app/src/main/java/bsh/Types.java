@@ -284,6 +284,9 @@ class Types {
         if (lhsType.isPrimitive() && rhsType.isPrimitive()) {
             if (lhsType == rhsType)
                 return true;
+            // Neither byte nor short widens to the unsigned char type.
+            if (lhsType == Character.TYPE)
+                return false;
 
             // handle primitive widening conversions - JLS 5.1.2
             if (NUMBER_ORDER.containsKey(rhsType)
@@ -331,6 +334,8 @@ class Types {
         // so this test is symmetric
         if (Primitive.wrapperMap.get(lhsType) == rhsType)
             return true;
+        if (lhsType.isPrimitive() && Primitive.isWrapperType(rhsType))
+            return isJavaBaseAssignable(lhsType, Primitive.unboxType(rhsType));
 
         return isJavaBaseAssignable(lhsType, rhsType);
     }
@@ -446,6 +451,26 @@ class Types {
 
         return castObject(
                 toType, fromType, fromValue, operation, false/*checkonly*/);
+    }
+
+    /**
+     * Cast written explicitly in a script, or implied by a compound assignment.
+     * Internal CAST conversions also serve initializers and reflection, where
+     * silently truncating an out-of-range argument would lose information.
+     */
+    static Object explicitCast(Object value, Class<?> target) throws UtilEvalError {
+        Object raw = Primitive.unwrap(value);
+        if (Types.isNumeric(raw) && isJavaNumericType(target)) {
+            Number number = raw instanceof Character ? Integer.valueOf((Character) raw) : (Number) raw;
+            return Primitive.wrap(Primitive.castNumberStrictJava(target, number), target);
+        }
+        return castObject(value, target, CAST);
+    }
+
+    static boolean isJavaNumericType(Class<?> type) {
+        if (Primitive.isWrapperType(type))
+            type = Primitive.unboxType(type);
+        return type != null && type.isPrimitive() && type != Void.TYPE && type != Boolean.TYPE;
     }
 
     /**
@@ -855,11 +880,11 @@ class Types {
         });
 
         private static String toUpperKey(Character key) {
-            return key.toString().toUpperCase();
+            return String.valueOf(Character.toUpperCase(key));
         }
 
         private static String toLowerKey(Character key) {
-            return key.toString().toLowerCase();
+            return String.valueOf(Character.toLowerCase(key));
         }
 
         public static boolean isIntegral(Character key) {

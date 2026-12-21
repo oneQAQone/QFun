@@ -25,6 +25,31 @@
 
 ---
 
+## 数值、颜色与位运算
+
+普通整数表达式按 Java 的位宽计算。`int` 和 `long` 分别保留低 32 位和低 64 位，溢出时回绕。移位宽度取决于左操作数，`1 << 32` 的结果是 `1`，`1L << 32` 的结果是 `4294967296L`。
+
+| 写法 | 类型与结果 |
+|---|---|
+| `0xffffffff` | `int`，值为 `-1` |
+| `0xffffffffL` | `long`，值为 `4294967295` |
+| `0xffff_ffff_ffff_ffffL` | `long`，值为 `-1` |
+| `0x1.8p2` | `double`，值为 `6.0` |
+| `(int)(byte)0xff` | `int`，值为 `-1` |
+| `((byte)0xff) & 0xff` | `int`，值为 `255` |
+
+```java
+int color = 0xFF12_3456;
+int alpha = color >>> 24;             // 255
+long unsigned = color & 0xffffffffL;  // 按无符号 32 位数读取
+byte b = 127;
+b += 1;                               // -128
+```
+
+如果旧脚本依赖溢出后自动扩展位宽，请在运算前选用更宽的类型。例如 `2147483647L + 1` 得到 `2147483648L`。需要任意精度时可以使用 BeanShell 的大数后缀，`9223372036854775807W + 1` 按 `BigInteger` 计算，`0.1w + 0.2w` 按 `BigDecimal` 计算。
+
+---
+
 ## Lambda 表达式支持
 
 理论支持标准的 Java Lambda 语法，可用于简化代码或实现各类函数式接口（如 `Runnable`, `Comparator`, `Consumer` 等，以及脚本中自定义的符合单抽象方法的接口）。
