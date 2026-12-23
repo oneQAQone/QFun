@@ -1,6 +1,7 @@
 [versions]
 agp = "9.5.3"
 annotation = "1.11.0"
+bsh = "1.0.1"
 dalvikDx = "16.0.1"
 dobby = "1.2"
 kyant0-backdrop = "2.0.2"
@@ -27,6 +28,7 @@ junit = "4.13.2"
 [libraries]
 androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "annotation" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "ktx" }
+bsh = { module = "com.github.xunyyds:BeanShell", version.ref = "bsh" }
 dalvik-dx = { module = "com.jakewharton.android.repackaged:dalvik-dx", version.ref = "dalvikDx" }
 dobby = { module = "io.github.vvb2060.ndk:dobby", version.ref = "dobby" }
 kyant0-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "kyant0-backdrop" }

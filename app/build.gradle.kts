@@ -167,6 +167,7 @@ extensions.configure<ApplicationExtension> {
 dependencies {
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.bsh)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.dalvik.dx)
