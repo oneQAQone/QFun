@@ -228,7 +228,8 @@ fun SelectorDialogContent(
     selectedIds: Set<String>,
     onSelectionChange: (Set<String>) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
+    single: Boolean = false
 ) {
     val colors = QFunTheme.colors
     var searchQuery by remember { mutableStateOf("") }
@@ -247,7 +248,9 @@ fun SelectorDialogContent(
         bottomBar = {
             DialogButton("取消", onDismiss, false)
             Spacer(modifier = Modifier.width(12.dp))
-            DialogButton("确定", { onSelectionChange(tempSelection); onConfirm() }, true)
+            if (!single || tempSelection.isNotEmpty()) {
+                DialogButton("确定", { onSelectionChange(tempSelection); onConfirm() }, true)
+            }
         }
     ) {
         DialogTextField(
@@ -271,23 +274,40 @@ fun SelectorDialogContent(
         ) {
             items(filteredItems, key = { it.id }) { item ->
                 SelectableListItem(item, tempSelection.contains(item.id)) {
-                    tempSelection = tempSelection.toMutableSet()
+                    tempSelection = if (single) setOf(item.id) else tempSelection.toMutableSet()
                         .apply { if (contains(item.id)) remove(item.id) else add(item.id) }
                 }
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
-        Row(
+        if (!single) Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ActionChip("全选") { tempSelection = filteredItems.map { it.id }.toMutableSet() }
-            ActionChip("全不选") { tempSelection = mutableSetOf() }
-            ActionChip("反选") {
-                tempSelection =
-                    filteredItems.filter { !tempSelection.contains(it.id) }.map { it.id }
-                        .toMutableSet()
+            ActionChip("全选") {
+                tempSelection = updateSelection(tempSelection, filteredItems, SelectionChange.ALL)
             }
+            ActionChip("全不选") {
+                tempSelection = updateSelection(tempSelection, filteredItems, SelectionChange.NONE)
+            }
+            ActionChip("反选") {
+                tempSelection = updateSelection(tempSelection, filteredItems, SelectionChange.INVERT)
+            }
+        }
+    }
+}
+
+internal enum class SelectionChange { ALL, NONE, INVERT }
+
+/** Bulk actions apply to the current search results. Keep choices hidden by a filter. */
+internal fun updateSelection(
+    selected: Set<String>, visible: List<SelectionItem>, change: SelectionChange
+): Set<String> = selected.toMutableSet().apply {
+    for (item in visible) {
+        when (change) {
+            SelectionChange.ALL -> add(item.id)
+            SelectionChange.NONE -> remove(item.id)
+            SelectionChange.INVERT -> if (!remove(item.id)) add(item.id)
         }
     }
 }

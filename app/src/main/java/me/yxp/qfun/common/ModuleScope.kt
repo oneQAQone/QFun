@@ -1,9 +1,11 @@
 package me.yxp.qfun.common
 
 import android.os.Looper
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -19,6 +21,10 @@ object ModuleScope : CoroutineScope {
 
     override val coroutineContext: CoroutineContext =
         SupervisorJob() + Dispatchers.Default + exceptionHandler
+
+    /** Script reload closes only this child and its jobs. Module shutdown also cancels the child. */
+    internal fun child(dispatcher: CoroutineDispatcher): CoroutineScope =
+        CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]) + dispatcher)
 
     fun launchIO(tag: String = "IO", block: suspend CoroutineScope.() -> Unit) =
         launch(

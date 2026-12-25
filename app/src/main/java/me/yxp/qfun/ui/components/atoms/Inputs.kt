@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -51,12 +52,12 @@ fun QFunTextField(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .then(if (singleLine) Modifier.height(48.dp) else Modifier.heightIn(min = 108.dp, max = 240.dp))
                     .clip(RoundedCornerShape(16.dp))
                     .background(colors.cardBackground)
                     .border(1.dp, colors.textSecondary.copy(0.2f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = Dimens.PaddingMedium),
-                contentAlignment = Alignment.CenterStart
+                    .padding(horizontal = Dimens.PaddingMedium, vertical = if (singleLine) 0.dp else 12.dp),
+                contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
             ) {
                 if (value.isEmpty() && hint.isNotEmpty()) {
                     Text(hint, fontSize = 15.sp, color = colors.textSecondary, lineHeight = 20.sp)

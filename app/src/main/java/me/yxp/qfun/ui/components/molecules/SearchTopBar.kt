@@ -74,7 +74,7 @@ fun SearchTopBar(
     onSearchActiveChange: (Boolean) -> Unit,
     themeMode: Int,
     isDarkTheme: Boolean,
-    onThemeToggle: () -> Unit,
+    onThemeToggle: (() -> Unit)?,
     menuItems: List<TopBarMenuItem> = emptyList(),
     showBackButton: Boolean = false,
     onBackClick: () -> Unit = {},
@@ -132,17 +132,19 @@ fun SearchTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    IconButton(onClick = onThemeToggle) {
-                        val iconRes = when (themeMode) {
-                            0 -> if (isDarkTheme) R.drawable.ic_sun else R.drawable.ic_moon
-                            else -> R.drawable.ic_theme_auto
+                    if (onThemeToggle != null) {
+                        IconButton(onClick = onThemeToggle) {
+                            val iconRes = when (themeMode) {
+                                0 -> if (isDarkTheme) R.drawable.ic_sun else R.drawable.ic_moon
+                                else -> R.drawable.ic_theme_auto
+                            }
+                            Icon(
+                                painterResource(iconRes),
+                                null,
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
-                        Icon(
-                            painterResource(iconRes),
-                            null,
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
                     }
 
                     IconButton(onClick = { onSearchActiveChange(true) }) {

@@ -182,8 +182,10 @@ fun SelectionItem(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(text = subtitle, fontSize = 12.sp, color = colors.textSecondary)
+            if (subtitle.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(text = subtitle, fontSize = 12.sp, color = colors.textSecondary)
+            }
         }
         if (isSelected) {
             Text(text = "✓", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AccentBlue)
