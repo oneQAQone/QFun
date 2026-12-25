@@ -7,6 +7,7 @@ import com.tencent.qqnt.kernel.nativeinterface.MsgElement
 import com.tencent.qqnt.kernelpublic.nativeinterface.Contact
 import com.tencent.qqnt.kernelpublic.nativeinterface.JsonGrayElement
 import com.tencent.qqnt.msg.api.IMsgUtilApi
+import me.yxp.qfun.utils.audio.AudioDuration
 import me.yxp.qfun.utils.dexkit.DexKitTask
 import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.net.HttpUtils
@@ -160,29 +161,6 @@ object MsgTool : DexKitTask {
         sendMsgByType(makeContact(peerUin, chatType), value, type)
     }
 
-    // createPttElement 的 duration 为毫秒，宿主会 round(ms/1000) 写入秒
-    private fun estimatePttDurationMs(path: String): Int {
-        return runCatching {
-            val bytes = File(path).takeIf { it.exists() && it.length() > 0L }?.readBytes()
-                ?: return@runCatching 1000
-            var offset = when {
-                bytes.size >= 10 && String(bytes, 1, 9, Charsets.US_ASCII) == "#!SILK_V3" -> 10
-                bytes.size >= 9 && String(bytes, 0, 9, Charsets.US_ASCII) == "#!SILK_V3" -> 9
-                else -> return@runCatching 1000
-            }
-            var frames = 0
-            while (offset + 2 <= bytes.size) {
-                val frameLen = (bytes[offset].toInt() and 0xff) or
-                        ((bytes[offset + 1].toInt() and 0xff) shl 8)
-                offset += 2
-                if (frameLen <= 0 || frameLen > 4096 || offset + frameLen > bytes.size) break
-                offset += frameLen
-                frames++
-            }
-            if (frames <= 0) 1000 else frames * 20
-        }.getOrDefault(1000).coerceAtLeast(1000)
-    }
-
     // waveAmplitudes 为空时部分版本语音条不显示；第三参写入该字段
     private fun defaultPttWaveAmplitudes(durationMs: Int): ArrayList<Byte> {
         val n = (durationMs / 40).coerceIn(20, 120)
@@ -192,7 +170,7 @@ object MsgTool : DexKitTask {
     }
 
     private fun buildPttElement(path: String, durationMs: Int = 0): MsgElement {
-        val ms = (if (durationMs > 0) durationMs else estimatePttDurationMs(path)).coerceAtLeast(1000)
+        val ms = AudioDuration.forMessage(path, durationMs)
         return msgUtilApiImpl.createPttElement(path, ms, defaultPttWaveAmplitudes(ms))
     }
 

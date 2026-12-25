@@ -19,6 +19,8 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
+val withFfmpeg = providers.gradleProperty("qfun.ffmpeg").map { it.toBooleanStrict() }.getOrElse(false)
+
 val modVersionCode = 27
 val modVersionName = "1.3.5"
 
@@ -91,6 +93,7 @@ extensions.configure<ApplicationExtension> {
     sourceSets {
         named("main") {
             resources.srcDir(zygiskOutputDir.get().asFile)
+            java.srcDir(if (withFfmpeg) "src/ffmpeg/java" else "src/noFfmpeg/java")
         }
     }
 
@@ -168,6 +171,7 @@ dependencies {
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.core.ktx)
     implementation(libs.bsh)
+    if (withFfmpeg) implementation(libs.ffmpeg.kit)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.dalvik.dx)
@@ -198,6 +202,13 @@ dependencies {
     compileOnly(projects.qqinterface)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json.test)
+    testImplementation(projects.qqinterface)
+}
+
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    inputs.files(rootProject.fileTree("doc/examples") { include("**/*.java") })
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 protobuf {
