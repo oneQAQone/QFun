@@ -211,15 +211,17 @@ class PluginView(private val activity: Activity) {
         ThemeHelper.applyTheme(activity)
         val currentContact = PluginViewLoader.currentContact
         val blocks = PluginMenuOrder.sort(
-            PluginManager.plugins.filter { it.isRunning && it.compiler.menuItems.isNotEmpty() }
-        ).map { plugin ->
+            PluginManager.plugins.filter { !it.compiler?.menuItems.isNullOrEmpty() }
+        ).mapNotNull { plugin ->
+            val compiler = plugin.compiler ?: return@mapNotNull null
             PluginMenuBlock(
                 pluginId = plugin.id,
                 name = plugin.name,
-                actions = plugin.compiler.menuItems.map { (name, method) ->
+                actions = compiler.menuItems.map { (name, method) ->
                     PluginAction(name) {
                         ModuleScope.launchIO(TAG) {
-                            plugin.compiler.callback.invokeMenuItem(
+                            if (compiler.menuItems[name] != method) return@launchIO
+                            compiler.callback.invokeMenuItem(
                                 method,
                                 currentContact.chatType,
                                 currentContact.peerUin,
@@ -243,8 +245,9 @@ class PluginView(private val activity: Activity) {
                     dismiss()
                     ModuleScope.launchIO(TAG) {
                         try {
-                            PluginManager.reloadPlugin(plugin)
-                            Toasts.qqToast(2, "${plugin.name} 重载成功")
+                            if (PluginManager.reloadPlugin(plugin)) {
+                                Toasts.qqToast(2, "${plugin.name} 重载成功")
+                            }
                         } catch (e: Exception) {
                             PluginError.evalError(e, plugin)
                         }

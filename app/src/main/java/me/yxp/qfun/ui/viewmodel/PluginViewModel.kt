@@ -8,13 +8,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -43,6 +46,8 @@ class PluginViewModel : ViewModel() {
         private set
 
     private var updateCheckJob: Job? = null
+    private val operations = mutableMapOf<String, Mutex>()
+    private val reloading = mutableSetOf<String>()
 
     private var rawOnlineScripts by mutableStateOf<List<ScriptInfo>>(emptyList())
     private var onlineFetchError by mutableStateOf<String?>(null)
@@ -53,8 +58,9 @@ class PluginViewModel : ViewModel() {
                 ?: PluginListUiState.Loading
         }
 
+        val installed = localPlugins.associateBy { it.id }
         val mappedList = rawOnlineScripts.map { script ->
-            val localPlugin = localPlugins.find { it.id == script.id }
+            val localPlugin = installed[script.id]
             val state = when {
                 downloadingPlugins.contains(script.id) -> PluginInstallState.Downloading
                 localPlugin == null -> PluginInstallState.Install
@@ -146,33 +152,34 @@ class PluginViewModel : ViewModel() {
         }
     }
 
-    private val scriptList = mutableListOf<ScriptInfo>()
-
     init {
-        PluginManager.loadAll()
         refreshLocalPlugins()
+        scanLocal(force = false)
         fetchOnlinePlugins()
-        startUpdateChecks(force = false)
     }
 
     override fun onCleared() {
         ScriptService.resetUpdateCooldown()
-        super.onCleared()
     }
 
-    fun reloadLocalPlugins() {
+    fun reloadLocalPlugins() = scanLocal(force = true)
+
+    private fun scanLocal(force: Boolean) {
         if (isLocalRefreshing) return
         isLocalRefreshing = true
-
-        viewModelScope.launch(Dispatchers.IO) {
-            val startTime = System.currentTimeMillis()
-            PluginManager.loadAll()
-            val diff = System.currentTimeMillis() - startTime
-            if (diff < 500L) delay((500L - diff).milliseconds)
-            refreshLocalPlugins()
-            isLocalRefreshing = false
-            startUpdateChecks(force = true)
-            Toasts.qqToast(2, "刷新成功")
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { PluginManager.loadAll() }
+                refreshLocalPlugins()
+                startUpdateChecks(force)
+                if (force) Toasts.qqToast(2, "刷新成功")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toasts.qqToast(1, "读取脚本失败: ${e.message}")
+            } finally {
+                isLocalRefreshing = false
+            }
         }
     }
 
@@ -187,8 +194,6 @@ class PluginViewModel : ViewModel() {
                 withTimeout(10_000L.milliseconds) {
                     ScriptService.fetchScriptList().fold(
                         onSuccess = { list ->
-                            scriptList.clear()
-                            scriptList.addAll(list)
                             rawOnlineScripts = list
                             Toasts.qqToast(2, "刷新成功")
                         },
@@ -278,38 +283,53 @@ class PluginViewModel : ViewModel() {
     }
 
     fun createPlugin(id: String, name: String, version: String, author: String) {
-        val file = PluginManager.createPlugin(id, name, version, author)
-        if (file != null) {
-            createdPluginPath = file.absolutePath
-            refreshLocalPlugins()
-            showCreateDialog = false
-            showSuccessDialog = true
-        } else {
-            Toasts.qqToast(1, "创建失败: ID重复或文件夹(脚本名)已存在")
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) { PluginManager.createPlugin(id, name, version, author) }
+            if (file != null) {
+                createdPluginPath = file.absolutePath
+                refreshLocalPlugins()
+                showCreateDialog = false
+                showSuccessDialog = true
+            } else {
+                Toasts.qqToast(1, "创建失败，请检查 ID、脚本名和目录权限")
+            }
         }
     }
 
-    fun togglePluginRun(id: String, run: Boolean) {
+    // Preserve the order of rapid start/stop actions without blocking other plugins or the UI.
+    private fun changePlugin(id: String, change: (PluginInfo) -> Unit) {
         val plugin = PluginManager.plugins.find { it.id == id } ?: return
+        viewModelScope.launch {
+            operations.getOrPut(id) { Mutex() }.withLock {
+                withContext(Dispatchers.IO) { change(plugin) }
+                refreshLocalPlugins()
+            }
+        }
+    }
+
+    fun togglePluginRun(id: String, run: Boolean) = changePlugin(id) { plugin ->
         if (run) {
-            if (PluginManager.startPlugin(plugin)) refreshLocalPlugins()
-        } else {
-            PluginManager.stopPlugin(plugin)
-            refreshLocalPlugins()
-        }
+            synchronized(plugin) { if (!plugin.isRunning) PluginManager.startPlugin(plugin) }
+        } else PluginManager.stopPlugin(plugin)
     }
 
-    fun togglePluginAutoLoad(id: String, autoLoad: Boolean) {
-        val plugin = PluginManager.plugins.find { it.id == id } ?: return
-        PluginManager.setAutoLoad(plugin, autoLoad)
-        refreshLocalPlugins()
+    fun togglePluginAutoLoad(id: String, autoLoad: Boolean) = changePlugin(id) {
+        PluginManager.setAutoLoad(it, autoLoad)
     }
 
     fun reloadPlugin(id: String) {
         val plugin = PluginManager.plugins.find { it.id == id } ?: return
-        if (PluginManager.reloadPlugin(plugin)) {
-            refreshLocalPlugins()
-            Toasts.qqToast(2, "重载成功")
+        if (!reloading.add(id)) return
+        viewModelScope.launch {
+            try {
+                operations.getOrPut(id) { Mutex() }.withLock {
+                    val ok = withContext(Dispatchers.IO) { PluginManager.reloadPlugin(plugin) }
+                    refreshLocalPlugins()
+                    if (ok) Toasts.qqToast(2, "重载成功")
+                }
+            } finally {
+                reloading.remove(id)
+            }
         }
     }
 
@@ -324,12 +344,7 @@ class PluginViewModel : ViewModel() {
     }
 
     fun confirmDelete() {
-        pendingDeletePluginId?.let { id ->
-            PluginManager.plugins.find { it.id == id }?.let { plugin ->
-                PluginManager.deletePlugin(plugin)
-                refreshLocalPlugins()
-            }
-        }
+        pendingDeletePluginId?.let { changePlugin(it, PluginManager::deletePlugin) }
         dismissDeleteDialog()
     }
 
@@ -374,46 +389,25 @@ class PluginViewModel : ViewModel() {
     private fun installUpdate(id: String) {
         val plugin = PluginManager.plugins.find { it.id == id } ?: return
         val update = ScriptService.cachedUpdate(plugin.id, plugin.version) ?: return
-        if (downloadingPlugins.contains(id)) return
-
-        downloadingPlugins = downloadingPlugins + id
-        Toasts.qqToast(0, "开始更新: ${update.name}")
-
-        viewModelScope.launch(Dispatchers.IO) {
-            ScriptService.downloadAndInstall(update).fold(
-                onSuccess = {
-                    downloadingPlugins = downloadingPlugins - id
-                    Toasts.qqToast(2, "更新成功")
-                    refreshLocalPlugins()
-                    startUpdateChecks(force = true)
-                },
-                onFailure = { e ->
-                    downloadingPlugins = downloadingPlugins - id
-                    Toasts.qqToast(1, e.message ?: "更新失败")
-                }
-            )
-        }
+        install(update, "更新")
     }
 
     private fun uploadPlugin(id: String) {
         val plugin = PluginManager.plugins.find { it.id == id } ?: return
-        val scriptZip = File(QQCurrentEnv.currentDir + "cache", "${plugin.name}.zip")
-
-        if (!FileUtils.zip(File(plugin.dirPath), scriptZip)) {
-            Toasts.qqToast(1, "打包失败")
-            return
-        }
-
         viewModelScope.launch(Dispatchers.IO) {
-            val result = ScriptService.uploadScript(
-                plugin.id,
-                plugin.author,
-                plugin.desc,
-                plugin.version,
-                plugin.name,
-                scriptZip
-            )
-            FileUtils.delete(scriptZip)
+            val result = runCatching {
+                val cache = File(QQCurrentEnv.currentDir, "cache")
+                check(FileUtils.ensureDir(cache)) { "无法创建临时目录" }
+                val scriptZip = File.createTempFile("script-", ".zip", cache)
+                try {
+                    check(PluginManager.zipForUpload(File(plugin.dirPath), scriptZip)) { "打包失败" }
+                    ScriptService.uploadScript(
+                        plugin.id, plugin.author, plugin.desc, plugin.version, plugin.name, scriptZip
+                    ).getOrThrow()
+                } finally {
+                    scriptZip.delete()
+                }
+            }
             result.fold(
                 onSuccess = { Toasts.qqToast(2, "上传成功: ${it.status}") },
                 onFailure = { Toasts.qqToast(1, it.message ?: "上传失败") }
@@ -428,8 +422,6 @@ class PluginViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             ScriptService.fetchScriptList().fold(
                 onSuccess = { list ->
-                    scriptList.clear()
-                    scriptList.addAll(list)
                     rawOnlineScripts = list
                 },
                 onFailure = { e ->
@@ -442,25 +434,29 @@ class PluginViewModel : ViewModel() {
     }
 
     fun downloadPlugin(id: String) {
-        val script = scriptList.find { it.id == id } ?: return
-        if (downloadingPlugins.contains(id)) return
+        val script = rawOnlineScripts.find { it.id == id } ?: return
+        install(script, "安装")
+    }
 
+    private fun install(script: ScriptInfo, action: String) {
+        val id = script.id
+        if (id in downloadingPlugins) return
         downloadingPlugins = downloadingPlugins + id
-        Toasts.qqToast(0, "开始下载: ${script.name}")
-
-        viewModelScope.launch(Dispatchers.IO) {
-            ScriptService.downloadAndInstall(script).fold(
-                onSuccess = {
-                    downloadingPlugins = downloadingPlugins - id
-                    Toasts.qqToast(2, "安装成功")
-                    refreshLocalPlugins()
-                    startUpdateChecks(force = true)
-                },
-                onFailure = { e ->
-                    downloadingPlugins = downloadingPlugins - id
-                    Toasts.qqToast(1, e.message ?: "安装失败")
-                }
-            )
+        Toasts.qqToast(0, "开始$action: ${script.name}")
+        viewModelScope.launch {
+            try {
+                // ScriptService switches to IO. Keep every read/modify/write of the UI set on Main.
+                ScriptService.downloadAndInstall(script).fold(
+                    onSuccess = {
+                        Toasts.qqToast(2, "${action}成功")
+                        refreshLocalPlugins()
+                        startUpdateChecks(force = true)
+                    },
+                    onFailure = { Toasts.qqToast(1, it.message ?: "${action}失败") }
+                )
+            } finally {
+                downloadingPlugins = downloadingPlugins - id
+            }
         }
     }
 

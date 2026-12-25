@@ -1,5 +1,6 @@
 package me.yxp.qfun.plugin.net
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.yxp.qfun.plugin.loader.PluginManager
@@ -159,28 +160,27 @@ object ScriptService {
             return@withContext Result.failure(ScriptException("文件名无效"))
         }
 
-        val cacheDir = File(QQCurrentEnv.currentDir, "cache").apply { mkdirs() }
-        val tempZip = File(cacheDir, "download_${System.currentTimeMillis()}.zip")
-
+        val accountDir = QQCurrentEnv.currentDir
+        var tempZip: File? = null
         try {
-            val downloadSuccess =
-                HttpUtils.downloadSuspend(script.downloadUrl, tempZip.absolutePath)
-            if (!downloadSuccess) {
-                FileUtils.delete(tempZip)
-                return@withContext Result.failure(ScriptException("下载请求失败"))
+            val cacheDir = File(accountDir, "cache")
+            check(FileUtils.ensureDir(cacheDir)) { "无法创建下载目录" }
+            val archive = File.createTempFile("download-", ".zip", cacheDir)
+            tempZip = archive
+            if (!HttpUtils.downloadSuspend(script.downloadUrl, archive.absolutePath, PluginManager.MAX_PACKAGE_BYTES)) {
+                return@withContext Result.failure(ScriptException("下载请求失败或脚本包超过 256 MiB"))
             }
-
-            val errorMsg = PluginManager.installPluginFromZip(tempZip)
-            FileUtils.delete(tempZip)
-
-            if (errorMsg == null) {
-                Result.success(Unit)
-            } else {
-                Result.failure(ScriptException(errorMsg))
+            if (accountDir != QQCurrentEnv.currentDir) {
+                return@withContext Result.failure(ScriptException("账号已切换，已取消安装"))
             }
+            val error = PluginManager.installPluginFromZip(archive, script.id)
+            if (error == null) Result.success(Unit) else Result.failure(ScriptException(error))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            FileUtils.delete(tempZip)
             Result.failure(ScriptException("安装失败: ${e.message}"))
+        } finally {
+            tempZip?.delete()
         }
     }
 

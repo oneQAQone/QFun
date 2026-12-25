@@ -5,18 +5,17 @@ import me.yxp.qfun.utils.reflect.ClassUtils
 import java.net.URL
 import java.util.Collections
 import java.util.Enumeration
+import java.util.concurrent.CopyOnWriteArraySet
 
 class FixClassLoader : ClassLoader(getSystemClassLoader()) {
-    private val loaders = ArrayList<ClassLoader>()
+    // The module loader and ModuleLoader.classLoader often refer to the same instance.
+    private val loaders = CopyOnWriteArraySet<ClassLoader>()
 
     init {
         loaders.add(getSystemClassLoader())
         loaders.add(ClassUtils.moduleClassLoader)
         loaders.add(ClassUtils.hostClassLoader)
-        try {
-            loaders.add(ModuleLoader::class.java.classLoader!!)
-        } catch (_: Throwable) {
-        }
+        ModuleLoader::class.java.classLoader?.let(loaders::add)
     }
 
     override fun findClass(name: String): Class<*>? {

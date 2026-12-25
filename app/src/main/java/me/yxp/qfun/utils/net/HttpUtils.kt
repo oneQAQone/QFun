@@ -2,7 +2,9 @@ package me.yxp.qfun.utils.net
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import me.yxp.qfun.utils.io.FileUtils
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
@@ -33,7 +35,7 @@ object HttpUtils {
         urlString: String,
         headers: Map<String, String> = emptyMap()
     ): HttpResult = withContext(Dispatchers.IO) {
-        requestWithStatus(urlString, "GET", headers)
+        runCatching { requestWithStatus(urlString, "GET", headers) }.getOrElse { HttpResult(0, "", null) }
     }
 
     suspend fun postSuspend(
@@ -55,17 +57,16 @@ object HttpUtils {
 
     suspend fun postFormSuspend(urlString: String, params: Map<String, String>): String =
         withContext(Dispatchers.IO) {
-            val body = params.entries.joinToString("&") {
-                "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
-            }
+            val body = formBody(params)
             val headers = mapOf("Content-Type" to "application/x-www-form-urlencoded")
             runCatching { doRequest(urlString, "POST", body, headers) }.getOrDefault("")
         }
 
     suspend fun downloadSuspend(urlString: String, savePath: String): Boolean =
-        withContext(Dispatchers.IO) {
-            downloadSync(urlString, savePath)
-        }
+        downloadSuspend(urlString, savePath, Long.MAX_VALUE)
+
+    internal suspend fun downloadSuspend(urlString: String, savePath: String, maxBytes: Long): Boolean =
+        withContext(Dispatchers.IO) { downloadSync(urlString, savePath, maxBytes) }
 
     suspend fun postMultipartSuspend(
         urlString: String,
@@ -96,14 +97,15 @@ object HttpUtils {
         postJsonSync(urlString, json.toString())
 
     fun postFormSync(urlString: String, params: Map<String, String>): String {
-        val body = params.entries.joinToString("&") {
-            "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
-        }
+        val body = formBody(params)
         val headers = mapOf("Content-Type" to "application/x-www-form-urlencoded")
         return postSync(urlString, body, headers)
     }
 
-    fun downloadSync(urlString: String, savePath: String): Boolean {
+    fun downloadSync(urlString: String, savePath: String): Boolean =
+        downloadSync(urlString, savePath, Long.MAX_VALUE)
+
+    private fun downloadSync(urlString: String, savePath: String, maxBytes: Long): Boolean {
         var connection: HttpURLConnection? = null
         return try {
             val url = URL(urlString)
@@ -121,7 +123,7 @@ object HttpUtils {
                 file.parentFile?.takeIf { !it.exists() }?.mkdirs()
                 connection.inputStream.use { input ->
                     FileOutputStream(file).use { output ->
-                        input.copyTo(output)
+                        FileUtils.copyLimited(input, output, maxBytes)
                     }
                 }
                 true
@@ -188,72 +190,55 @@ object HttpUtils {
         }
     }
 
-    private fun requestWithStatus(
+    internal fun formBody(params: Map<String, String>): String =
+        params.entries.joinToString("&") {
+            "${URLEncoder.encode(it.key, "UTF-8")}=${URLEncoder.encode(it.value, "UTF-8")}"
+        }
+
+    /** Shared transport. Script calls set a body limit and receive redirects as ordinary responses. */
+    internal fun requestWithStatus(
         urlString: String,
         method: String,
-        headers: Map<String, String>
+        headers: Map<String, String>,
+        body: String? = null,
+        maxBytes: Long? = null,
+        followRedirects: Boolean = true
     ): HttpResult {
-        var connection: HttpURLConnection? = null
-        return try {
-            val conn = (URL(urlString).openConnection() as HttpURLConnection).also {
-                connection = it
-            }
+        val conn = URL(urlString).openConnection() as HttpURLConnection
+        try {
             conn.apply {
                 requestMethod = method
                 connectTimeout = CONNECT_TIMEOUT
                 readTimeout = READ_TIMEOUT
                 setRequestProperty("User-Agent", USER_AGENT)
-                instanceFollowRedirects = true
+                instanceFollowRedirects = followRedirects
                 headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (body != null) {
+                    doOutput = true
+                    outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
             }
-            val responseCode = conn.responseCode
-            val stream =
-                if (responseCode in 200..299) conn.inputStream else conn.errorStream
-            val responseBody = stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
-            HttpResult(responseCode, responseBody, conn.retryAfterSeconds())
-        } catch (_: Exception) {
-            HttpResult(0, "", null)
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val response = stream?.use { input ->
+                if (maxBytes == null) {
+                    input.bufferedReader().use(BufferedReader::readText)
+                } else {
+                    val buffer = ByteArrayOutputStream()
+                    FileUtils.copyLimited(input, buffer, maxBytes)
+                    buffer.toString("UTF-8")
+                }
+            }.orEmpty()
+            return HttpResult(code, response, conn.retryAfterSeconds())
         } finally {
-            connection?.disconnect()
+            conn.disconnect()
         }
     }
 
     private fun HttpURLConnection.retryAfterSeconds(): Int? =
         getHeaderField("Retry-After")?.trim()?.toIntOrNull()
 
-    @Throws(Exception::class)
     private fun doRequest(
-        urlString: String,
-        method: String,
-        body: String?,
-        headers: Map<String, String>
-    ): String {
-        var connection: HttpURLConnection? = null
-        try {
-            val url = URL(urlString)
-            connection = url.openConnection() as HttpURLConnection
-            connection.apply {
-                requestMethod = method
-                connectTimeout = CONNECT_TIMEOUT
-                readTimeout = READ_TIMEOUT
-                setRequestProperty("User-Agent", USER_AGENT)
-                instanceFollowRedirects = true
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                if (method == "POST" && body != null) {
-                    doOutput = true
-                    doInput = true
-                    outputStream.use { os ->
-                        os.write(body.toByteArray(Charsets.UTF_8))
-                        os.flush()
-                    }
-                }
-            }
-            val responseCode = connection.responseCode
-            val stream =
-                if (responseCode in 200..299) connection.inputStream else connection.errorStream
-            return stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
-        } finally {
-            connection?.disconnect()
-        }
-    }
+        urlString: String, method: String, body: String?, headers: Map<String, String>
+    ): String = requestWithStatus(urlString, method, headers, body).body
 }

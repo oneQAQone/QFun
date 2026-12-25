@@ -12,8 +12,8 @@ object DynamicActivityRegistry {
         registry[clazz.name] = clazz as Class<out Activity>
     }
 
-    fun unregister(className: String) {
-        registry.remove(className)
+    fun unregister(clazz: Class<*>) {
+        registry.remove(clazz.name, clazz)
     }
 
     fun contains(className: String): Boolean {

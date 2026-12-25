@@ -75,7 +75,7 @@ class PluginActivity : BaseComposeActivity() {
                     ConfirmDialog(
                         visible = vm.showDeleteDialog,
                         title = "删除脚本",
-                        message = "确定要删除此脚本吗？",
+                        message = "要删除此脚本及其配置、本地文件和数据库吗？",
                         confirmText = "确定",
                         dismissText = "取消",
                         onDismiss = vm::dismissDeleteDialog,
@@ -85,7 +85,7 @@ class PluginActivity : BaseComposeActivity() {
                     ConfirmDialog(
                         visible = vm.showUploadDialog,
                         title = "上传脚本",
-                        message = "确定要上传此脚本到在线脚本库吗？\n上传后其他用户可以下载使用。",
+                        message = "确定要上传此脚本到在线脚本库吗？\n已排除配置和默认日志。请确认脚本目录内其他文件可公开下载。",
                         confirmText = "确定上传",
                         dismissText = "取消",
                         onDismiss = vm::dismissUploadDialog,

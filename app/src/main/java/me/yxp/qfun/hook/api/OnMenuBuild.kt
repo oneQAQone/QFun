@@ -128,9 +128,11 @@ object OnMenuBuild : BaseApiHookItem<MenuClickListener>(), DexKitTask {
             text = menuName
             setTextColor(Color.WHITE)
         }
+        // A menu drawn before a reload must never invoke the replacement script.
+        val owner = listenerSet.firstOrNull { it.menuKey == menuKey }
         layout.setOnClickListener {
             try {
-                listenerSet.single { it.menuKey == menuKey }.onClick(MsgData(msgRecord))
+                if (owner != null && owner in listenerSet) owner.onClick(MsgData(msgRecord))
             } catch (t: Throwable) {
                 LogUtils.e(this, t)
             } finally {

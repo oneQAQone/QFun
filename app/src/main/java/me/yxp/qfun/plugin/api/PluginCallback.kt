@@ -1,9 +1,8 @@
 package me.yxp.qfun.plugin.api
 
 import bsh.BshMethod
-import me.yxp.qfun.common.ModuleScope
+import me.yxp.qfun.plugin.runtime.ScriptRuntime
 import me.yxp.qfun.hook.api.PaiYiPaiListener
-import me.yxp.qfun.utils.reflect.TAG
 import me.yxp.qfun.hook.api.ReceiveMsgListener
 import me.yxp.qfun.hook.api.SendMsgListener
 import me.yxp.qfun.hook.api.TroopJoinListener
@@ -13,13 +12,21 @@ import me.yxp.qfun.plugin.bean.MsgData
 import me.yxp.qfun.plugin.loader.PluginCompiler
 import me.yxp.qfun.utils.log.PluginError
 
-class PluginCallback(val compiler: PluginCompiler) {
+class PluginCallback(val compiler: PluginCompiler, private val runtime: ScriptRuntime) {
+    private val interpreter = compiler.interpreter
 
     private val info = compiler.info
+    private val messageSignature = arrayOf(MsgData::class.java)
+    private val textSignature = arrayOf(String::class.java)
     val receiveMsgListener = ReceiveMsgListener { msgRecord ->
-        runOnBackground(
-            "onMsg", arrayOf(Any::class.java), arrayOf(MsgData(msgRecord))
-        )
+        if (!compiler.active) return@ReceiveMsgListener
+        // Declared-only lookup reads the BeanShell method table directly, including late loadJava().
+        val callback = interpreter.nameSpace.getMethod("onMsg", messageSignature, true)
+        val filtered = runtime.messages.hasRules()
+        if (callback == null && !filtered) return@ReceiveMsgListener
+        val message = MsgData(msgRecord)
+        if (filtered) runtime.messages.dispatch(message)
+        if (callback != null) runtime.launch { callback.invoke(arrayOf(message), interpreter) }
     }
 
     val troopJoinListener = TroopJoinListener { troopUin, memberUin ->
@@ -56,19 +63,15 @@ class PluginCallback(val compiler: PluginCompiler) {
     }
 
     val sendMsgListener = SendMsgListener { elements ->
-        val interpreter = info.compiler.interpreter
-        val nameSpace = interpreter.nameSpace
-        if (nameSpace.methodNames.contains("getMsg")) {
-
-            elements.mapNotNull { it.textElement }.forEach { textElement ->
-
-                val new = runCatching {
-                    nameSpace.getMethod("getMsg", arrayOf(String::class.java))
-                        .invoke(arrayOf(textElement.content), interpreter) as String
-                }.onFailure {
-                    PluginError.callError(it, compiler.info)
-                }.getOrElse { textElement.content }
-                textElement.content = new
+        if (!compiler.active) return@SendMsgListener
+        val callback = interpreter.nameSpace.getMethod("getMsg", textSignature, true)
+            ?: return@SendMsgListener
+        for (element in elements) {
+            val text = element.textElement ?: continue
+            try {
+                text.content = callback.invoke(arrayOf(text.content), interpreter) as String
+            } catch (e: Exception) {
+                PluginError.callError(e, info)
             }
         }
     }
@@ -86,15 +89,16 @@ class PluginCallback(val compiler: PluginCompiler) {
     }
 
     fun invokeMsgMenuItem(methodName: String, msgData: MsgData) {
-        runOnBackground(methodName, arrayOf(Any::class.java), arrayOf(msgData))
+        runOnBackground(methodName, messageSignature, arrayOf(msgData))
     }
 
     fun invokeMenuItem(
         methodName: String, chatType: Int, peerUin: String, peerName: String, contact: Any?
     ) {
-        val bsh = compiler.interpreter
+        if (!compiler.active) return
+        val bsh = interpreter
 
-        ModuleScope.launchIO(TAG) {
+        runtime.launch {
             try {
                 val nameSpace = bsh.nameSpace
                 var targetMethod: BshMethod? = null
@@ -135,23 +139,20 @@ class PluginCallback(val compiler: PluginCompiler) {
     }
 
     private fun invokeMethodExists(
-        methodName: String, paramTypes: Array<Class<*>>, args: Array<Any>
+        methodName: String, paramTypes: Array<out Class<*>>, args: Array<Any>
     ) {
         runCatching {
-            val nameSpace = compiler.interpreter.nameSpace ?: return
-            if (nameSpace.methodNames.contains(methodName)) {
-                nameSpace.getMethod(methodName, paramTypes).invoke(args, compiler.interpreter)
-            }
+            interpreter.nameSpace.getMethod(methodName, paramTypes, true)?.invoke(args, interpreter)
         }.onFailure {
             PluginError.callError(it, compiler.info)
         }
     }
 
     private fun runOnBackground(
-        methodName: String, paramTypes: Array<Class<*>>, args: Array<Any>
+        methodName: String, paramTypes: Array<out Class<*>>, args: Array<Any>
     ) {
-        ModuleScope.launchIO(TAG) {
-            invokeMethodExists(methodName, paramTypes, args)
-        }
+        if (!compiler.active) return
+        val method = interpreter.nameSpace.getMethod(methodName, paramTypes, true) ?: return
+        runtime.launch { method.invoke(args, interpreter) }
     }
 }

@@ -1,13 +1,8 @@
 package me.yxp.qfun.utils.json
 
-import org.json.JSONException
+import me.yxp.qfun.utils.io.FileUtils
 import org.json.JSONObject
-import org.json.JSONTokener
-import java.io.BufferedReader
 import java.io.File
-import java.io.FileReader
-import java.io.FileWriter
-import java.io.IOException
 
 object JsonConfigUtils {
 
@@ -33,12 +28,12 @@ object JsonConfigUtils {
         key: String,
         defaultValue: String
     ): String {
-        val json = loadConfig(absoluteDir, configName)
+        val json = read(absoluteDir, configName)
         return json.optString(key, defaultValue)
     }
 
     fun getInt(absoluteDir: String, configName: String, key: String, defaultValue: Int): Int {
-        val json = loadConfig(absoluteDir, configName)
+        val json = read(absoluteDir, configName)
         return json.optInt(key, defaultValue)
     }
 
@@ -48,62 +43,37 @@ object JsonConfigUtils {
         key: String,
         defaultValue: Boolean
     ): Boolean {
-        val json = loadConfig(absoluteDir, configName)
+        val json = read(absoluteDir, configName)
         return json.optBoolean(key, defaultValue)
     }
 
     fun getLong(absoluteDir: String, configName: String, key: String, defaultValue: Long): Long {
-        val json = loadConfig(absoluteDir, configName)
+        val json = read(absoluteDir, configName)
         return json.optLong(key, defaultValue)
     }
 
     private fun putValue(absoluteDir: String, configName: String, key: String, value: Any) {
-        val json = loadConfig(absoluteDir, configName)
-        json.put(key, value)
-        saveConfig(absoluteDir, configName, json)
+        edit(absoluteDir, configName) { it.put(key, value) }
     }
 
-    private fun loadConfig(absoluteDir: String, configName: String): JSONObject {
-        val configFile = getConfigFile(absoluteDir, configName)
-        if (!configFile.exists()) {
-            return JSONObject()
-        }
+    internal fun read(dir: String, name: String): JSONObject {
+        val file = getConfigFile(dir, name)
+        return FileUtils.locked(file) { readJson(file) }
+    }
 
-        try {
-            FileReader(configFile).use { fileReader ->
-                BufferedReader(fileReader).use { reader ->
-                    val contentBuilder = StringBuilder()
-                    var line: String?
-                    while (reader.readLine().also { line = it } != null) {
-                        contentBuilder.append(line)
-                    }
-                    val content = contentBuilder.toString()
-                    return JSONObject(JSONTokener(content))
-                }
-            }
-        } catch (e: IOException) {
-            throw Exception("Failed to load config: $configName", e)
-        } catch (e: JSONException) {
-            throw Exception("Failed to load config: $configName", e)
+    internal fun <T> edit(dir: String, name: String, change: (JSONObject) -> T): T {
+        val file = getConfigFile(dir, name)
+        return FileUtils.locked(file) {
+            val json = readJson(file)
+            val result = change(json)
+            FileUtils.replace(file, json.toString(4).toByteArray())
+            result
         }
     }
 
-    private fun saveConfig(absoluteDir: String, configName: String, json: JSONObject) {
-        val configFile = getConfigFile(absoluteDir, configName)
-        try {
-            FileWriter(configFile).use { writer ->
-                writer.write(json.toString(4))
-            }
-        } catch (e: IOException) {
-            throw Exception("Failed to save config: $configName", e)
-        }
-    }
+    private fun readJson(file: File): JSONObject =
+        if (file.exists()) JSONObject(file.readText()) else JSONObject()
 
-    private fun getConfigFile(absoluteDir: String, configName: String): File {
-        val dir = File(absoluteDir)
-        if (!dir.exists()) {
-            dir.mkdirs()
-        }
-        return File(dir, "$configName.json")
-    }
+    private fun getConfigFile(dir: String, name: String): File =
+        FileUtils.child(File(dir), "$name.json")
 }

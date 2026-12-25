@@ -2,6 +2,7 @@ package me.yxp.qfun.hook.base
 
 import me.yxp.qfun.generated.HookRegistry
 import java.lang.reflect.ParameterizedType
+import java.util.concurrent.CopyOnWriteArraySet
 
 abstract class BaseApiHookItem<T : Listener> : BaseHookItem() {
 
@@ -21,7 +22,7 @@ abstract class BaseApiHookItem<T : Listener> : BaseHookItem() {
         HookRegistry.hookItems
             .filter { listenerClass.isInstance(it) }
             .map { it as T }
-            .toMutableSet()
+            .toCollection(CopyOnWriteArraySet())
 
     }
 
@@ -45,4 +46,3 @@ abstract class BaseApiHookItem<T : Listener> : BaseHookItem() {
 }
 
 interface Listener
-

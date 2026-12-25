@@ -1,15 +1,62 @@
 package me.yxp.qfun.utils.io
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.StandardCopyOption
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 object FileUtils {
 
-    fun ensureDir(dir: File): Boolean {
-        return if (!dir.exists()) dir.mkdirs() else dir.isDirectory
+    fun ensureDir(dir: File): Boolean = dir.isDirectory || dir.mkdirs() || dir.isDirectory
+
+    // Shared by script files and config. Limit locks without keeping a key for every file ever used.
+    private val locks = Array(64) { Any() }
+
+    internal fun child(root: File, name: String, allowRoot: Boolean = false): File {
+        require(!File(name).isAbsolute && '\u0000' !in name) { "需要相对路径" }
+        val base = root.canonicalFile
+        val file = File(base, name).canonicalFile
+        require((allowRoot && file == base) || file.path.startsWith(base.path + File.separator)) {
+            "文件必须在当前目录内"
+        }
+        return file
+    }
+
+    internal fun <T> locked(file: File, action: () -> T): T =
+        synchronized(locks[file.path.hashCode() and (locks.size - 1)], action)
+
+    /** Write next to the target so a failed write leaves the previous contents intact. */
+    internal fun replace(file: File, bytes: ByteArray) {
+        val dir = requireNotNull(file.parentFile)
+        check(ensureDir(dir)) { "无法创建目录 $dir" }
+        val tmp = File.createTempFile(".qfun-", ".tmp", dir)
+        try {
+            FileOutputStream(tmp).use {
+                it.write(bytes)
+                it.fd.sync()
+            }
+            try {
+                Files.move(
+                    tmp.toPath(), file.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            tmp.delete()
+        }
     }
 
     fun ensureFile(file: File): Boolean {
@@ -69,9 +116,26 @@ object FileUtils {
         return false
     }
 
+    /** A link inside an old script directory never grants permission to delete its target. */
     fun delete(file: File): Boolean {
-        if (!file.exists()) return true
-        return file.deleteRecursively()
+        if (!file.exists() && !Files.isSymbolicLink(file.toPath())) return true
+        return try {
+            Files.walkFileTree(file.toPath(), object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    Files.deleteIfExists(file)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                    if (exc != null) throw exc
+                    Files.deleteIfExists(dir)
+                    return FileVisitResult.CONTINUE
+                }
+            })
+            true
+        } catch (_: IOException) {
+            false
+        }
     }
 
     fun clearDir(dir: File): Boolean {
@@ -83,16 +147,19 @@ object FileUtils {
         return success
     }
 
-    fun zip(src: File, destZip: File): Boolean {
+    @JvmOverloads
+    fun zip(src: File, destZip: File, include: (File) -> Boolean = { true }): Boolean {
         if (!src.exists()) return false
         ensureFile(destZip)
 
         return runCatching {
             ZipOutputStream(destZip.outputStream().buffered()).use { zos ->
                 val baseDir = src.parentFile
-                src.walkTopDown().forEach { file ->
-                    if (file.isFile) {
-                        val relativePath = file.relativeTo(baseDir ?: file).path
+                src.walkTopDown().onEnter { dir ->
+                    !Files.isSymbolicLink(dir.toPath()) && include(dir)
+                }.forEach { file ->
+                    if (file.isFile && !Files.isSymbolicLink(file.toPath()) && include(file)) {
+                        val relativePath = file.relativeTo(baseDir ?: file).invariantSeparatorsPath
                         val entry = ZipEntry(relativePath)
                         zos.putNextEntry(entry)
                         file.inputStream().buffered().use { fis ->
@@ -109,7 +176,23 @@ object FileUtils {
         }
     }
 
-    fun unzip(zipFile: File, destDir: File): Boolean {
+    /** Count actual decompressed bytes, including streams with no declared Content-Length. */
+    internal fun copyLimited(input: InputStream, output: OutputStream, limit: Long): Long {
+        var total = 0L
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return total
+            if (count > limit - total) throw IOException("数据超过允许的大小")
+            output.write(buffer, 0, count)
+            total += count
+        }
+    }
+
+    @JvmOverloads
+    fun unzip(
+        zipFile: File, destDir: File, maxBytes: Long = Long.MAX_VALUE, maxEntries: Int = Int.MAX_VALUE
+    ): Boolean {
         if (!zipFile.exists()) return false
         ensureDir(destDir)
 
@@ -121,8 +204,11 @@ object FileUtils {
                 destCanonicalPath + File.separator
             }
             ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
+                var remaining = maxBytes
+                var count = 0
                 var entry = zis.nextEntry
                 while (entry != null) {
+                    check(++count <= maxEntries) { "压缩包文件过多" }
                     val newFile = File(destDir, entry.name)
                     val entryCanonicalPath = newFile.canonicalPath
                     if (entryCanonicalPath != destCanonicalPath &&
@@ -131,11 +217,12 @@ object FileUtils {
                         throw SecurityException("Zip Slip vulnerability detected: ${entry.name}")
                     }
                     if (entry.isDirectory) {
-                        newFile.mkdirs()
+                        check(zis.read() == -1) { "目录项不能包含文件内容" }
+                        check(ensureDir(newFile))
                     } else {
                         newFile.parentFile?.mkdirs()
                         newFile.outputStream().buffered().use { fos ->
-                            zis.copyTo(fos)
+                            remaining -= copyLimited(zis, fos, remaining)
                         }
                     }
                     zis.closeEntry()

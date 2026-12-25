@@ -45,11 +45,9 @@ object PluginViewLoader : BaseApiHookItem<Listener>() {
                 val activity = QQCurrentEnv.activity ?: return@launchMainDelayed
                 chatActivity = WeakReference(activity)
                 refreshEntry()
-                if (PluginManager.plugins.any { it.isRunning && it.compiler.menuItems.isNotEmpty() }) {
-                    val contact = currentContact
-                    PluginManager.plugins.filter { it.isRunning }.forEach {
-                        it.compiler.callback.chatInterface(contact.chatType, contact.peerUin, contact.peerName)
-                    }
+                val contact = currentContact
+                for (plugin in PluginManager.plugins) {
+                    plugin.compiler?.callback?.chatInterface(contact.chatType, contact.peerUin, contact.peerName)
                 }
             }
         }
@@ -61,13 +59,17 @@ object PluginViewLoader : BaseApiHookItem<Listener>() {
         }
     }
 
+    internal fun menusChanged() {
+        if (chatActivity.get() != null) ModuleScope.launchMain { refreshEntry() }
+    }
+
     fun refreshEntry() {
         currentPluginView?.dismiss()
         currentPluginView = null
         val activity = chatActivity.get() ?: return
         if (activity.isFinishing || activity.isDestroyed) return
         if (PluginEntryMode.FLOATING in PluginEntryConfig.modes && QQCurrentEnv.activity === activity &&
-            PluginManager.plugins.any { it.isRunning && it.compiler.menuItems.isNotEmpty() }
+            PluginManager.plugins.any { !it.compiler?.menuItems.isNullOrEmpty() }
         ) {
             currentPluginView = PluginView(activity).also { it.show() }
         }

@@ -7,7 +7,6 @@ import bsh.classpath.BshLoaderManager
 import com.tencent.mobileqq.data.troop.TroopInfo
 import com.tencent.qqnt.kernelpublic.nativeinterface.Contact
 import kotlinx.coroutines.runBlocking
-import me.yxp.qfun.lifecycle.DynamicActivityRegistry
 import me.yxp.qfun.plugin.bean.ForbidInfo
 import me.yxp.qfun.plugin.bean.FriendInfo
 import me.yxp.qfun.plugin.bean.GroupInfo
@@ -32,7 +31,8 @@ class PluginMethod(private val compiler: PluginCompiler) {
 
     @JvmOverloads
     fun log(fileName: String = "log.txt", msg: String) {
-        FileUtils.writeText(File(compiler.info.dirPath, fileName), "$msg\n", true)
+        val file = FileUtils.child(File(compiler.info.dirPath), fileName)
+        FileUtils.locked(file) { FileUtils.writeText(file, "$msg\n", true) }
     }
 
     fun getNowActivity(): Activity? = QQCurrentEnv.activity
@@ -45,39 +45,41 @@ class PluginMethod(private val compiler: PluginCompiler) {
         Toasts.qqToast(icon, "$msg")
     }
 
-    fun addItem(name: String, callback: String) {
-        compiler.menuItems[name] = callback
-    }
+    fun addItem(name: String, callback: String) = compiler.putItem(name, callback)
+
+    fun removeItem(name: String): Boolean = compiler.removeItem(name)
 
     @JvmOverloads
     fun addMenuItem(name: String, callback: String, msgTypes: IntArray = intArrayOf()) {
-        val types = msgTypes.joinToString(",")
-        compiler.msgMenuItem.add("[QFun],${compiler.info.id},$name,$callback,$types")
+        compiler.addMessageMenu(name, callback, msgTypes)
     }
 
-    fun loadJava(path: String) {
-        runWithErrorHandle { compiler.interpreter.source(path) }
+    fun removeMenuItem(name: String): Boolean = compiler.removeMessageMenu(name)
+
+    /** Keep legacy best-effort calls. A required dependency must abort a failed reload. */
+    @JvmOverloads
+    fun loadJava(path: String, required: Boolean = false) = loadDependency(required) {
+        compiler.interpreter.source(path)
     }
 
-    fun loadJar(path: String) {
-        runWithErrorHandle {
-            compiler.loader.addClassLoader(JarLoader.loadJar(path))
-        }
+    @JvmOverloads
+    fun loadJar(path: String, required: Boolean = false) = loadDependency(required) {
+        compiler.loader.addClassLoader(JarLoader.loadJar(path))
     }
 
-    fun loadDex(path: String) {
-        runWithErrorHandle {
-            compiler.loader.addClassLoader(
-                BshLoaderManager.getDexLoader(path, ClassUtils.hostClassLoader)
-            )
-        }
+    @JvmOverloads
+    fun loadDex(path: String, required: Boolean = false) = loadDependency(required) {
+        compiler.loader.addClassLoader(BshLoaderManager.getDexLoader(path, ClassUtils.hostClassLoader))
+    }
+
+    private inline fun loadDependency(required: Boolean, load: () -> Unit) {
+        if (required) load() else runWithErrorHandle(load)
     }
 
     fun registerActivity(activityClass: Class<*>) {
         if (!Activity::class.java.isAssignableFrom(activityClass))
             throw RuntimeException("注册类必须是Activity的实现类！")
-        DynamicActivityRegistry.register(activityClass)
-        compiler.registedActivitys.add(activityClass.name)
+        compiler.registerActivity(activityClass)
     }
 
     fun getAllFriend(): List<FriendInfo>? = runWithErrorHandle(null, FriendTool::getAllFriend)
@@ -187,7 +189,7 @@ class PluginMethod(private val compiler: PluginCompiler) {
         runWithErrorHandle { MsgTool.sendPtt(contact, path) }
     }
 
-    /** durationMs 单位毫秒；<=0 时从 silk 估算 */
+    /** durationMs 单位毫秒，非正数表示自动读取 */
     fun sendPtt(peerUin: String, path: String, chatType: Int, durationMs: Int) {
         runWithErrorHandle { MsgTool.sendPtt(peerUin, path, chatType, durationMs) }
     }

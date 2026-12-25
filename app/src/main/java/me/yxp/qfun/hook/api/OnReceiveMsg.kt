@@ -54,9 +54,7 @@ object OnReceiveMsg : BaseApiHookItem<ReceiveMsgListener>(), DexKitTask {
 
             val msgRecords = param.args[0] as ArrayList<MsgRecord>
 
-            if (msgRecords[0].elements.isEmpty()) return@hookAfter
-
-            forEachChecked { it.onReceive(msgRecords[0]) }
+            msgRecords.forEachReceived { record -> forEachChecked { it.onReceive(record) } }
         }
     }
 
@@ -73,6 +71,12 @@ object OnReceiveMsg : BaseApiHookItem<ReceiveMsgListener>(), DexKitTask {
             }
         }
     )
+}
+
+internal inline fun List<MsgRecord>.forEachReceived(deliver: (MsgRecord) -> Unit) {
+    for (record in this) {
+        if (!record.elements.isNullOrEmpty()) deliver(record)
+    }
 }
 
 fun interface ReceiveMsgListener : Listener {
