@@ -3,6 +3,7 @@ package me.yxp.qfun.utils.io
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import me.yxp.qfun.plugin.loader.PluginManager
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -55,6 +56,49 @@ class FileUtilsTest {
 
         assertFalse(FileUtils.unzip(zipFile, extractDir))
         assertFalse(siblingTarget.exists())
+    }
+
+    @Test
+    fun archiveBudgetsCountAllEntriesAndExpandedBytes() {
+        val zip = tempFolder.newFile("budget.zip")
+        ZipOutputStream(zip.outputStream()).use { out ->
+            for (name in listOf("one", "two")) {
+                out.putNextEntry(ZipEntry(name))
+                out.write(ByteArray(4096))
+                out.closeEntry()
+            }
+        }
+        assertFalse(FileUtils.unzip(zip, tempFolder.newFolder("bytes"), 8191, 2))
+        assertFalse(FileUtils.unzip(zip, tempFolder.newFolder("entries"), 8192, 1))
+        assertTrue(FileUtils.unzip(zip, tempFolder.newFolder("exact"), 8192, 2))
+    }
+
+    @Test
+    fun uploadOmitsRuntimeDataWhileKeepingScriptAssets() {
+        val dir = tempFolder.newFolder("sample")
+        for (name in listOf("main.java", "info.prop", "config/secret.json", "log.txt", "error.txt",
+            ".qfun-123.tmp", "assets/icon.png", "assets/config/example.txt")) {
+            File(dir, name).apply { parentFile?.mkdirs(); writeText(name) }
+        }
+        val zip = tempFolder.newFile("public.zip")
+        assertTrue(PluginManager.zipForUpload(dir, zip))
+        java.util.zip.ZipFile(zip).use { input ->
+            val paths = input.entries().asSequence().map { it.name }.toSet()
+            assertEquals(setOf("sample/main.java", "sample/info.prop", "sample/assets/icon.png",
+                "sample/assets/config/example.txt"), paths)
+        }
+    }
+
+    @Test
+    fun deletionHandlesNestedFilesAndIsIdempotent() {
+        val dir = tempFolder.newFolder("old")
+        val keep = tempFolder.newFile("keep.txt")
+        File(dir, "subfolder").mkdirs()
+        File(dir, "subfolder/note.txt").writeText("old")
+        assertTrue(FileUtils.delete(dir))
+        assertFalse(dir.exists())
+        assertTrue(FileUtils.delete(dir))
+        assertTrue(keep.isFile)
     }
 
     private fun createCraftedZip(entryName: String, content: String): File {
