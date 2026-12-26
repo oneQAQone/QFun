@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.3"
 annotation = "1.11.0"
-bsh = "1.0.2"
+bsh = "1.0.3"
 dalvikDx = "16.0.1"
 dobby = "1.2"
 kyant0-backdrop = "2.0.2"
