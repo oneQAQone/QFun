@@ -43,8 +43,6 @@ internal class TroopTitlePalette(json: String) {
         return JsonObject(config.toMutableMap().apply {
             put(TITLES, JsonArray(colors))
             put(LEVEL, levelColors.withColors(level))
-            if ("vasTitle" in this) put("vasTitle", JsonPrimitive(""))
-            if ("vasTroopHonor" in this) put("vasTroopHonor", JsonObject(emptyMap()))
         }).toString()
     }
 

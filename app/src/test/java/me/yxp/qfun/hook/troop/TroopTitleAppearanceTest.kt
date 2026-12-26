@@ -59,8 +59,8 @@ class TroopTitleAppearanceTest {
             assertEquals(palette.titles["300"], JsonObject(titles.last().jsonObject - "future"))
             assertTrue("future" in titles.last().jsonObject)
             assertTrue("future" in updated.getValue("onlyLevelBackgroundColor").jsonObject)
-            assertEquals("\"\"", updated["vasTitle"].toString())
-            assertTrue(updated.getValue("vasTroopHonor").jsonObject.isEmpty())
+            assertEquals(original["vasTitle"], updated["vasTitle"])
+            assertEquals(original["vasTroopHonor"], updated["vasTroopHonor"])
             assertEquals(updated, palette.applyTo(updated.toString()).config())
         }
     }
