@@ -163,6 +163,19 @@ fun SelectionItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    SelectionItem(title, isSelected, onClick, modifier) {
+        Text(text = subtitle, fontSize = 12.sp, color = QFunTheme.colors.textSecondary)
+    }
+}
+
+@Composable
+fun SelectionItem(
+    title: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: @Composable () -> Unit
+) {
     val colors = QFunTheme.colors
     val textColor by animateColorAsState(
         targetValue = if (isSelected) AccentBlue else colors.textPrimary,
@@ -183,7 +196,7 @@ fun SelectionItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = textColor)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(text = subtitle, fontSize = 12.sp, color = colors.textSecondary)
+            subtitle()
         }
         if (isSelected) {
             Text(text = "✓", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AccentBlue)

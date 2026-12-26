@@ -1,0 +1,104 @@
+{
+    "grayTroopUins": [0,1,2,3,4,5,6,7,8,9],
+    "troopMemberLevelMap": [
+        {
+            "begin": 1,
+            "end": 10,
+            "rankid": 1,
+            "rankname": "青铜"
+        },
+        {
+            "begin": 11,
+            "end": 20,
+            "rankid": 2,
+            "rankname": "白银"
+        },
+        {
+            "begin": 21,
+            "end": 40,
+            "rankid": 3,
+            "rankname": "黄金"
+        },
+        {
+            "begin": 41,
+            "end": 60,
+            "rankid": 4,
+            "rankname": "铂金"
+        },
+        {
+            "begin": 61,
+            "end": 80,
+            "rankid": 5,
+            "rankname": "钻石"
+        },
+        {
+            "begin": 81,
+            "end": 100,
+            "rankid": 6,
+            "rankname": "王者"
+        }
+    ],
+    "titleBackgroundColor": [
+        {
+            "titleId": 300,
+            "start": "#FFC63E",
+            "end": "#FFDF35"
+        },
+        {
+            "titleId": 301,
+            "start": "#33D7C9",
+            "end": "#46EBDD"
+        },
+        {
+            "titleId": 302,
+            "start": "#C386FF",
+            "end": "#ECA1FF"
+        },
+        {
+            "titleId": 315,
+            "start": "#A4ACC2",
+            "end": "#B2BACE"
+        },
+        {
+            "titleId": 332,
+            "start": "#FFC63E",
+            "end": "#FFDF35"
+        },
+        {
+            "titleId": 333,
+            "start": "#33D7C9",
+            "end": "#46EBDD"
+        }
+    ],
+    "onlyLevelBackgroundColor": {
+            "start": "#A4ACC2",
+            "end": "#B2BACE"
+    },
+    "oldLevelToNewLevelMap": [
+        {
+            "old": 1,
+            "new": 1
+        },
+        {
+            "old": 2,
+            "new": 11
+        },
+        {
+            "old": 3,
+            "new": 21
+        },
+        {
+            "old": 4,
+            "new": 41
+        },
+        {
+            "old": 5,
+            "new": 61
+        },
+        {
+            "old": 6,
+            "new": 81
+        }
+    ],
+    "newGroupMemberLevelJumpUrl": "https://qun.qq.com/interactive/userhonor?gc=<$GC>&uin=<$UIN>&_wv=3&&_wwv=128"
+}
