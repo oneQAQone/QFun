@@ -1,6 +1,7 @@
 package me.yxp.qfun.utils.io
 
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -23,15 +24,28 @@ object FileUtils {
     }
 
     fun writeText(file: File, text: String, append: Boolean = false): Boolean {
-        if (!ensureFile(file)) return false
-        return runCatching {
-            if (append) {
-                file.appendText(text, Charsets.UTF_8)
-            } else {
+        if (!append) {
+            if (!ensureFile(file)) return false
+            return runCatching {
                 file.writeText(text, Charsets.UTF_8)
-            }
+                true
+            }.getOrElse { false }
+        }
+        return try {
+            file.appendText(text, Charsets.UTF_8)
             true
-        }.getOrElse { false }
+        } catch (_: FileNotFoundException) {
+            val parent = file.parentFile ?: return false
+            if (parent.exists() || !ensureDir(parent)) return false
+            runCatching {
+                file.appendText(text, Charsets.UTF_8)
+                true
+            }.getOrElse { false }
+        } catch (_: IOException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun readText(file: File): String? {

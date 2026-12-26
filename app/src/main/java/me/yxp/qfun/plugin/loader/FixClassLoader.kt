@@ -5,29 +5,30 @@ import me.yxp.qfun.utils.reflect.ClassUtils
 import java.net.URL
 import java.util.Collections
 import java.util.Enumeration
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 class FixClassLoader : ClassLoader(getSystemClassLoader()) {
-    private val loaders = ArrayList<ClassLoader>()
+    private val loaders = CopyOnWriteArrayList(
+        listOfNotNull(getSystemClassLoader(), ClassUtils.moduleClassLoader, ClassUtils.hostClassLoader,
+            ModuleLoader::class.java.classLoader).distinct()
+    )
+    private val classCache = ConcurrentHashMap<String, Class<*>>()
 
-    init {
-        loaders.add(getSystemClassLoader())
-        loaders.add(ClassUtils.moduleClassLoader)
-        loaders.add(ClassUtils.hostClassLoader)
-        try {
-            loaders.add(ModuleLoader::class.java.classLoader!!)
-        } catch (_: Throwable) {
-        }
-    }
-
-    override fun findClass(name: String): Class<*>? {
+    private fun loadFromLoaders(name: String): Class<*>? {
+        classCache[name]?.let { return it }
         for (loader in loaders) {
             try {
-                return loader.loadClass(name)
+                val clazz = loader.loadClass(name)
+                if (classCache.size < 512) classCache[name] = clazz
+                return clazz
             } catch (_: Exception) {
             }
         }
         return null
     }
+
+    override fun findClass(name: String): Class<*>? = loadFromLoaders(name)
 
     override fun getResource(name: String): URL? {
         for (loader in loaders) {
@@ -53,17 +54,12 @@ class FixClassLoader : ClassLoader(getSystemClassLoader()) {
         return Collections.enumeration(urlList)
     }
 
-    public override fun loadClass(name: String, resolve: Boolean): Class<*> {
-        for (loader in loaders) {
-            try {
-                return loader.loadClass(name)
-            } catch (_: Exception) {
-            }
-        }
-        throw ClassNotFoundException(name)
-    }
+    public override fun loadClass(name: String, resolve: Boolean): Class<*> =
+        loadFromLoaders(name) ?: throw ClassNotFoundException(name)
 
     fun addClassLoader(classLoader: ClassLoader) {
-        loaders.add(classLoader)
+        loaders.addIfAbsent(classLoader)
     }
+
+    fun clearCache() = classCache.clear()
 }

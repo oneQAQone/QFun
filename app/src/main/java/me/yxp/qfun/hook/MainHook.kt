@@ -6,6 +6,7 @@ import me.yxp.qfun.hook.base.BaseApiHookItem
 import me.yxp.qfun.hook.base.BaseClickableHookItem
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
 import me.yxp.qfun.hook.base.Listener
+import me.yxp.qfun.hook.file.AutoRemarkApk
 import me.yxp.qfun.plugin.MainPlugin
 import me.yxp.qfun.ui.pages.configs.ConfigUiRegistry
 import me.yxp.qfun.utils.hook.hookAfter
@@ -57,14 +58,15 @@ object MainHook {
 
     private fun initSwitchHookItem() = switchHookItemList.forEach(BaseSwitchHookItem::init)
 
-    fun processDataForCurrent(tag: String) = clickableHookItemList
-        .filter(BaseSwitchHookItem::isAvailable)
-        .forEach {
+    fun processDataForCurrent(tag: String) {
+        if (tag == "init") AutoRemarkApk.refresh()
+        clickableHookItemList.filter(BaseSwitchHookItem::isAvailable).forEach {
             when (tag) {
                 "init" -> it.initData()
                 "save" -> it.saveData()
             }
         }
+    }
 
 
     private fun hookAccountChange() {

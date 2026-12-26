@@ -29,6 +29,9 @@ object PluginViewLoader : BaseApiHookItem<Listener>() {
     private var currentPluginView: PluginView? = null
     private var chatActivity = WeakReference<Activity>(null)
     private var aioDelegate: AIODelegate? = null
+    @Volatile var visibleGroup: String? = null
+        private set
+    private val contactField = """(\w+)=([^,)]*)""".toRegex()
 
     val currentContact: PluginContact
         get() = aioDelegate?.let {
@@ -39,21 +42,24 @@ object PluginViewLoader : BaseApiHookItem<Listener>() {
         AIODelegate::class.java.getDeclaredMethod("show").hookAfter(this) { param ->
             val delegate = param.thisObject as AIODelegate
             aioDelegate = delegate
-            if (currentContact.chatType == 0) return@hookAfter
+            visibleGroup = null
+            val contact = currentContact
+            if (contact.chatType == 0) return@hookAfter
+            if (contact.chatType == 2) visibleGroup = contact.peerUid
             ModuleScope.launchMainDelayed(1) {
                 if (aioDelegate !== delegate) return@launchMainDelayed
                 val activity = QQCurrentEnv.activity ?: return@launchMainDelayed
                 chatActivity = WeakReference(activity)
                 refreshEntry()
                 if (PluginManager.plugins.any { it.isRunning && it.compiler.menuItems.isNotEmpty() }) {
-                    val contact = currentContact
-                    PluginManager.plugins.filter { it.isRunning }.forEach {
-                        it.compiler.callback.chatInterface(contact.chatType, contact.peerUin, contact.peerName)
+                    for (plugin in PluginManager.plugins) {
+                        if (plugin.isRunning) plugin.compiler.callback.chatInterface(contact.chatType, contact.peerUin, contact.peerName)
                     }
                 }
             }
         }
-        AIODelegate::class.java.getDeclaredMethod("hide").hookAfter(this) {
+        AIODelegate::class.java.getDeclaredMethod("hide").hookAfter(this) { param ->
+            if (aioDelegate === param.thisObject) visibleGroup = null
             if (QQCurrentEnv.activity !is ScaleAIOActivity) {
                 currentPluginView?.dismiss()
                 currentPluginView = null
@@ -74,8 +80,7 @@ object PluginViewLoader : BaseApiHookItem<Listener>() {
     }
 
     private fun parseToPluginContact(input: String): PluginContact {
-        val regex = """(\w+)=([^,)]*)""".toRegex()
-        val map = regex.findAll(input).associate {
+        val map = contactField.findAll(input).associate {
             it.groupValues[1] to it.groupValues[2].trim('\'')
         }
 

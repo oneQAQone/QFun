@@ -31,7 +31,7 @@ class PluginMethod(private val compiler: PluginCompiler) {
     private val configPath = "${compiler.info.dirPath}/config/"
 
     @JvmOverloads
-    fun log(fileName: String = "log.txt", msg: String) {
+    fun log(fileName: String = "log.txt", msg: Any?) {
         FileUtils.writeText(File(compiler.info.dirPath, fileName), "$msg\n", true)
     }
 
@@ -56,7 +56,9 @@ class PluginMethod(private val compiler: PluginCompiler) {
     }
 
     fun loadJava(path: String) {
+        compiler.callback.clearMethodCache()
         runWithErrorHandle { compiler.interpreter.source(path) }
+        compiler.callback.clearMethodCache()
     }
 
     fun loadJar(path: String) {

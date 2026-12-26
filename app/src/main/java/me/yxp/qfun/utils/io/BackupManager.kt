@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import me.yxp.qfun.BuildConfig
 import me.yxp.qfun.hook.MainHook
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
+import me.yxp.qfun.utils.json.JsonConfigUtils
 import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.QQCurrentEnv
 import org.json.JSONObject
@@ -113,6 +114,7 @@ object BackupManager {
                     FileUtils.ensureDir(targetDir)
                     FileUtils.copy(dataDir, targetDir)
                 }
+                JsonConfigUtils.clearAll()
                 MainHook.processDataForCurrent("init")
                 FileUtils.delete(tempRoot)
 

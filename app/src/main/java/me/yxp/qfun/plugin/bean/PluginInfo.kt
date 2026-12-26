@@ -12,7 +12,7 @@ data class PluginInfo(
     var author: String,
     val dirPath: String
 ) {
-    var isRunning: Boolean = false
+    @Volatile var isRunning: Boolean = false
     val compiler: PluginCompiler = PluginCompiler(this)
     var desc: String = ""
 

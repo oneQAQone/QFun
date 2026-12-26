@@ -47,6 +47,7 @@ class PluginCompiler(val info: PluginInfo) {
         try {
             loader = FixClassLoader()
             interpreter = Interpreter()
+            callback.clearMethodCache()
 
             interpreter.apply {
                 set("context", HostInfo.hostContext)

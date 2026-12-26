@@ -33,6 +33,24 @@ public class ProtoData {
         return readFields(CodedInputStream.newInstance(packet, offset, packet.length - offset));
     }
 
+    public static String readStringAtPath(byte[] packet, int... path) {
+        int offset = payloadOffset(packet);
+        CodedInputStream input = CodedInputStream.newInstance(packet, offset, packet.length - offset);
+        try {
+            for (int depth = 0; depth < path.length; depth++) {
+                int expected = (path[depth] << 3) | WireFormat.WIRETYPE_LENGTH_DELIMITED;
+                for (int tag; (tag = input.readTag()) != expected; ) {
+                    if (tag == 0 || !input.skipField(tag)) return null;
+                }
+                if (depth == path.length - 1) return input.readStringRequireUtf8();
+                input.pushLimit(input.readUInt32());
+            }
+        } catch (IOException ignored) {
+            return null;
+        }
+        return null;
+    }
+
     private static UnknownFieldSet readFields(CodedInputStream input) {
         try {
             return UnknownFieldSet.parseFrom(input);
@@ -72,21 +90,50 @@ public class ProtoData {
 
     public static byte[] rewriteStrings(byte[] packet, UnaryOperator<String> transform, int[]... paths) {
         int offset = payloadOffset(packet);
+        List<Edit> edits = new ArrayList<>();
         try {
-            byte[] result = rewriteStrings(packet, offset, packet.length - offset, Arrays.asList(paths), 0, transform);
-            if (result != null && offset != 0) ByteBuffer.wrap(result).putInt(result.length);
+            int delta = collectEdits(packet, offset, packet.length - offset, Arrays.asList(paths), 0, transform, edits);
+            if (edits.isEmpty()) return null;
+            byte[] result = new byte[packet.length + delta];
+            if (offset != 0) ByteBuffer.wrap(result).putInt(result.length);
+            CodedOutputStream out = CodedOutputStream.newInstance(result, offset, result.length - offset);
+            int cursor = offset;
+            for (Edit edit : edits) {
+                out.writeRawBytes(packet, cursor, edit.start - cursor);
+                out.writeUInt32NoTag(edit.length);
+                if (edit.value != null) out.writeRawBytes(edit.value);
+                cursor = edit.end;
+            }
+            out.writeRawBytes(packet, cursor, packet.length - cursor);
+            out.checkNoSpaceLeft();
             return result;
         } catch (IOException e) {
             return null;
         }
     }
 
-    private static byte[] rewriteStrings(byte[] packet, int offset, int size, List<int[]> paths,
-                                         int depth, UnaryOperator<String> transform) throws IOException {
+    private static final class Edit {
+        final int start;
+        final int end;
+        final int length;
+        final byte[] value;
+
+        Edit(int start, int end, int length, byte[] value) {
+            this.start = start;
+            this.end = end;
+            this.length = length;
+            this.value = value;
+        }
+
+        int delta() {
+            return CodedOutputStream.computeUInt32SizeNoTag(length) + (value == null ? 0 : value.length) - (end - start);
+        }
+    }
+
+    private static int collectEdits(byte[] packet, int offset, int size, List<int[]> paths, int depth,
+                                    UnaryOperator<String> transform, List<Edit> edits) throws IOException {
         CodedInputStream in = CodedInputStream.newInstance(packet, offset, size);
-        ByteArrayOutputStream bytes = null;
-        CodedOutputStream out = null;
-        int cursor = depth == 0 ? 0 : offset;
+        int delta = 0;
         List<int[]> matches = new ArrayList<>();
         for (int tag; (tag = in.readTag()) != 0; ) {
             int number = WireFormat.getTagFieldNumber(tag);
@@ -104,31 +151,27 @@ public class ProtoData {
                 continue;
             }
             int lengthOffset = offset + in.getTotalBytesRead();
-            byte[] replacement;
+            int position = edits.size();
+            Edit edit;
             if (isString) {
                 String value = in.readStringRequireUtf8();
                 String updated = transform.apply(value);
                 if (value.equals(updated)) continue;
-                replacement = updated.getBytes(StandardCharsets.UTF_8);
+                byte[] replacement = updated.getBytes(StandardCharsets.UTF_8);
+                edit = new Edit(lengthOffset, offset + in.getTotalBytesRead(), replacement.length, replacement);
             } else {
                 int length = in.readUInt32();
                 int start = offset + in.getTotalBytesRead();
                 in.skipRawBytes(length);
-                replacement = rewriteStrings(packet, start, length, matches, depth + 1, transform);
-                if (replacement == null) continue;
+                int childDelta = collectEdits(packet, start, length, matches, depth + 1, transform, edits);
+                if (childDelta == 0) continue;
+                delta += childDelta;
+                edit = new Edit(lengthOffset, start, length + childDelta, null);
             }
-            if (out == null) {
-                bytes = new ByteArrayOutputStream(size);
-                out = CodedOutputStream.newInstance(bytes, 256);
-            }
-            out.writeRawBytes(packet, cursor, lengthOffset - cursor);
-            out.writeByteArrayNoTag(replacement);
-            cursor = offset + in.getTotalBytesRead();
+            edits.add(position, edit);
+            delta += edit.delta();
         }
-        if (out == null) return null;
-        out.writeRawBytes(packet, cursor, offset + size - cursor);
-        out.flush();
-        return bytes.toByteArray();
+        return delta;
     }
 
     private byte[] getUnpPackage(byte[] b) {
