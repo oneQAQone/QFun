@@ -1,0 +1,13 @@
+{
+  "titleBackgroundColor": [
+    {"titleId": 300, "start": "#FFFFC62D", "end": "#FFFFC62D", "darkStart": "#FFE6A728", "darkEnd": "#FFE6A728"},
+    {"titleId": 301, "start": "#FF50D6C8", "end": "#FF50D6C8", "darkStart": "#FF40ABA0", "darkEnd": "#FF40ABA0"},
+    {"titleId": 302, "start": "#FFD398FF", "end": "#FFD398FF", "darkStart": "#FFB079D9", "darkEnd": "#FFB079D9"},
+    {"titleId": 340, "start": "#FF6ECD69", "end": "#FF6ECD69", "darkStart": "#FF6ECD69", "darkEnd": "#FF6ECD69"},
+    {"titleId": 315, "start": "#FFB5B5B5", "end": "#FFB5B5B5", "darkStart": "#FF888888", "darkEnd": "#FF888888"},
+    {"titleId": 332, "start": "#FFFFC62D", "end": "#FFFFC62D", "darkStart": "#FFE6A728", "darkEnd": "#FFE6A728"},
+    {"titleId": 333, "start": "#FF50D6C8", "end": "#FF50D6C8", "darkStart": "#FF40ABA0", "darkEnd": "#FF40ABA0"},
+    {"titleId": 336, "start": "#FF6ECD69", "end": "#FF6ECD69", "darkStart": "#FF3F9F3A", "darkEnd": "#FF3F9F3A"}
+  ],
+  "onlyLevelBackgroundColor": {"start": "#FFB5B5B5", "end": "#FFB5B5B5", "darkStart": "#FF888888", "darkEnd": "#FF888888", "textColor": "#FFFFFF", "darkTextColor": "#FFFFFF"}
+}

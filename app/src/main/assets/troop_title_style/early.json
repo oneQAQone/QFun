@@ -1,0 +1,11 @@
+{
+  "titleBackgroundColor": [
+    {"titleId": 300, "start": "#FFC63E", "end": "#FFDF35"},
+    {"titleId": 301, "start": "#33D7C9", "end": "#46EBDD"},
+    {"titleId": 302, "start": "#C386FF", "end": "#ECA1FF"},
+    {"titleId": 315, "start": "#A4ACC2", "end": "#B2BACE"},
+    {"titleId": 332, "start": "#FFC63E", "end": "#FFDF35"},
+    {"titleId": 333, "start": "#33D7C9", "end": "#46EBDD"}
+  ],
+  "onlyLevelBackgroundColor": {"start": "#A4ACC2", "end": "#B2BACE"}
+}
