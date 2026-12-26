@@ -1,0 +1,181 @@
+{
+  "grayTroopUins": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "troopMemberLevelMap": [
+    {
+      "begin": 1,
+      "end": 10,
+      "rankid": 1,
+      "rankname": "青铜"
+    },
+    {
+      "begin": 11,
+      "end": 20,
+      "rankid": 2,
+      "rankname": "白银"
+    },
+    {
+      "begin": 21,
+      "end": 40,
+      "rankid": 3,
+      "rankname": "黄金"
+    },
+    {
+      "begin": 41,
+      "end": 60,
+      "rankid": 4,
+      "rankname": "铂金"
+    },
+    {
+      "begin": 61,
+      "end": 80,
+      "rankid": 5,
+      "rankname": "钻石"
+    },
+    {
+      "begin": 81,
+      "end": 100,
+      "rankid": 6,
+      "rankname": "王者"
+    }
+  ],
+  "titleBackgroundColor": [
+    {
+      "titleId": 300,
+      "start": "#FFFFE3C1",
+      "end": "#FFFFE3C1",
+      "darkStart": "#FF352507",
+      "darkEnd": "#FF352507",
+      "textColor": "#FF7B00",
+      "darkTextColor": "#EE8B00"
+    },
+    {
+      "titleId": 301,
+      "start": "#FFCEEFEB",
+      "end": "#FFCEEFEB",
+      "darkStart": "#FF04332F",
+      "darkEnd": "#FF04332F",
+      "textColor": "#0ABAA4",
+      "darkTextColor": "#08BEAB"
+    },
+    {
+      "titleId": 302,
+      "start": "#FFFBD8FF",
+      "end": "#FFFBD8FF",
+      "darkStart": "#FF422A5D",
+      "darkEnd": "#FF422A5D",
+      "textColor": "#B84FF0",
+      "darkTextColor": "#E078E8"
+    },
+    {
+      "titleId": 315,
+      "start": "#FFE3E3E3",
+      "end": "#FFE3E3E3",
+      "darkStart": "#FF303132",
+      "darkEnd": "#FF303132",
+      "textColor": "#818181",
+      "darkTextColor": "#B5B5B5"
+    },
+    {
+      "titleId": 332,
+      "start": "#FFFFE3C1",
+      "end": "#FFFFE3C1",
+      "darkStart": "#FF352507",
+      "darkEnd": "#FF352507",
+      "textColor": "#FF7B00",
+      "darkTextColor": "#EE8B00"
+    },
+    {
+      "titleId": 333,
+      "start": "#FFCEEFEB",
+      "end": "#FFCEEFEB",
+      "darkStart": "#FF04332F",
+      "darkEnd": "#FF04332F",
+      "textColor": "#0ABAA4",
+      "darkTextColor": "#08BEAB"
+    },
+    {
+      "titleId": 336,
+      "start": "#FFC9ECDB",
+      "end": "#FFC9ECDB",
+      "darkStart": "#FF032E1A",
+      "darkEnd": "#FF032E1A",
+      "textColor": "#02BE60",
+      "darkTextColor": "#09B961"
+    }
+  ],
+  "titleName": [
+    {
+      "titleId": 300,
+      "titleName": "群主"
+    },
+    {
+      "titleId": 301,
+      "titleName": "管理员"
+    },
+    {
+      "titleId": 332,
+      "titleName": "班主任"
+    },
+    {
+      "titleId": 333,
+      "titleName": "老师"
+    },
+    {
+      "titleId": 336,
+      "titleName": "家委"
+    }
+  ],
+  "homeSchoolGroupTitleIDArray": [
+    332,
+    333,
+    336
+  ],
+  "onlyLevelBackgroundColor": {
+    "start": "#FFE3E3E3",
+    "end": "#FFE3E3E3",
+    "darkStart": "#FF303132",
+    "darkEnd": "#FF303132",
+    "textColor": "#818181",
+    "darkTextColor": "#B5B5B5"
+  },
+  "vasTroopHonor": {
+    "svipDay": {
+      "groupOwner": "https://tianquan.gtimg.cn/shoal/vaclient/vas-groupInteract-new-250423-4-1-1.png",
+      "administrator": "https://tianquan.gtimg.cn/shoal/vaclient/vas-groupInteract-new-250423-4-1-2.png",
+      "exclusive": "https://tianquan.gtimg.cn/shoal/vaclient/vas-groupInteract-new-250423-4-1-3.png",
+      "normal": "https://tianquan.gtimg.cn/shoal/vaclient/vas-groupInteract-new-250423-4-1-4.png"
+    },
+    "svipNight": {
+      "groupOwner": "https://tianquan.gtimg.cn/shoal/vaclient/vas-groupInteract-night-250423-4-1-1.png",
+      "administrator": "https://tianquan.gtimg.cn/shoal/vaclient/vas-groupInteract-night-250423-4-1-2.png",
+      "exclusive": "https://tianquan.gtimg.cn/shoal/vaclient/vas-groupInteract-night-250423-4-1-3.png",
+      "normal": "https://tianquan.gtimg.cn/shoal/vaclient/vas-groupInteract-night-250423-4-1-4.png"
+    },
+    "bigClubDay": {
+      "groupOwner": "https://tianquan.gtimg.cn/shoal/vaclient/groupInteract-new-250423-1.png",
+      "administrator": "https://tianquan.gtimg.cn/shoal/vaclient/groupInteract-new-250423-2.png",
+      "exclusive": "https://tianquan.gtimg.cn/shoal/vaclient/groupInteract-new-250423-3.png",
+      "normal": "https://tianquan.gtimg.cn/shoal/vaclient/groupInteract-new-250423-4.png"
+    },
+    "bigClubNight": {
+      "groupOwner": "https://tianquan.gtimg.cn/shoal/vaclient/groupInteract-night-250423-1.png",
+      "administrator": "https://tianquan.gtimg.cn/shoal/vaclient/groupInteract-night-250423-2.png",
+      "exclusive": "https://tianquan.gtimg.cn/shoal/vaclient/groupInteract-night-250423-3.png",
+      "normal": "https://tianquan.gtimg.cn/shoal/vaclient/groupInteract-night-250423-4.png"
+    }
+  },
+  "vasTitle": "https://tianquan.gtimg.cn/shoal/vaclient/groupinteract-float-250805-<$VIPTYPE>-<$NIGHT>-<$TYPE>.png",
+  "configVersion": 9215,
+  "newGroupMemberLevelJumpUrl": "https://qun.qq.com/interactive/userhonor?gc=<$GC>&uin=<$UIN>&_wv=3&&_wwv=128"
+}
