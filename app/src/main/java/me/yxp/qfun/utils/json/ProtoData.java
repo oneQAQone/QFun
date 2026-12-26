@@ -1,22 +1,135 @@
 package me.yxp.qfun.utils.json;
 
+import com.google.protobuf.ByteString;
 import com.google.protobuf.CodedInputStream;
 import com.google.protobuf.CodedOutputStream;
+import com.google.protobuf.UnknownFieldSet;
+import com.google.protobuf.WireFormat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 
 public class ProtoData {
     private final HashMap<Integer, List<Object>> values = new HashMap<>();
+
+    private static int payloadOffset(byte[] packet) {
+        return packet.length >= 4 && packet[0] == 0 && ByteBuffer.wrap(packet).getInt() == packet.length ? 4 : 0;
+    }
+
+    public static UnknownFieldSet readPacket(byte[] packet) {
+        int offset = payloadOffset(packet);
+        return readFields(CodedInputStream.newInstance(packet, offset, packet.length - offset));
+    }
+
+    private static UnknownFieldSet readFields(CodedInputStream input) {
+        try {
+            return UnknownFieldSet.parseFrom(input);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    public static Long readLong(UnknownFieldSet fields, int number) {
+        List<Long> values = fields.getField(number).getVarintList();
+        return values.isEmpty() ? null : values.get(0);
+    }
+
+    private static ByteString readBytes(UnknownFieldSet fields, int number) {
+        List<ByteString> values = fields.getField(number).getLengthDelimitedList();
+        return values.isEmpty() ? null : values.get(0);
+    }
+
+    public static String readString(UnknownFieldSet fields, int number) {
+        ByteString bytes = readBytes(fields, number);
+        return bytes != null && bytes.isValidUtf8() ? bytes.toStringUtf8() : null;
+    }
+
+    public static UnknownFieldSet readMessage(UnknownFieldSet fields, int number) {
+        ByteString bytes = readBytes(fields, number);
+        return bytes == null ? null : readFields(bytes.newCodedInput());
+    }
+
+    public static List<UnknownFieldSet> readMessages(UnknownFieldSet fields, int number) {
+        List<UnknownFieldSet> messages = new ArrayList<>();
+        for (ByteString bytes : fields.getField(number).getLengthDelimitedList()) {
+            UnknownFieldSet message = readFields(bytes.newCodedInput());
+            if (message != null) messages.add(message);
+        }
+        return messages;
+    }
+
+    public static byte[] rewriteStrings(byte[] packet, UnaryOperator<String> transform, int[]... paths) {
+        int offset = payloadOffset(packet);
+        try {
+            byte[] result = rewriteStrings(packet, offset, packet.length - offset, Arrays.asList(paths), 0, transform);
+            if (result != null && offset != 0) ByteBuffer.wrap(result).putInt(result.length);
+            return result;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static byte[] rewriteStrings(byte[] packet, int offset, int size, List<int[]> paths,
+                                         int depth, UnaryOperator<String> transform) throws IOException {
+        CodedInputStream in = CodedInputStream.newInstance(packet, offset, size);
+        ByteArrayOutputStream bytes = null;
+        CodedOutputStream out = null;
+        int cursor = depth == 0 ? 0 : offset;
+        List<int[]> matches = new ArrayList<>();
+        for (int tag; (tag = in.readTag()) != 0; ) {
+            int number = WireFormat.getTagFieldNumber(tag);
+            matches.clear();
+            boolean isString = false;
+            if (WireFormat.getTagWireType(tag) == WireFormat.WIRETYPE_LENGTH_DELIMITED) {
+                for (int[] path : paths) {
+                    if (path.length <= depth || path[depth] != number) continue;
+                    if (path.length == depth + 1) isString = true;
+                    else matches.add(path);
+                }
+            }
+            if (!isString && matches.isEmpty()) {
+                if (!in.skipField(tag)) throw new IOException("Unexpected end group");
+                continue;
+            }
+            int lengthOffset = offset + in.getTotalBytesRead();
+            byte[] replacement;
+            if (isString) {
+                String value = in.readStringRequireUtf8();
+                String updated = transform.apply(value);
+                if (value.equals(updated)) continue;
+                replacement = updated.getBytes(StandardCharsets.UTF_8);
+            } else {
+                int length = in.readUInt32();
+                int start = offset + in.getTotalBytesRead();
+                in.skipRawBytes(length);
+                replacement = rewriteStrings(packet, start, length, matches, depth + 1, transform);
+                if (replacement == null) continue;
+            }
+            if (out == null) {
+                bytes = new ByteArrayOutputStream(size);
+                out = CodedOutputStream.newInstance(bytes, 256);
+            }
+            out.writeRawBytes(packet, cursor, lengthOffset - cursor);
+            out.writeByteArrayNoTag(replacement);
+            cursor = offset + in.getTotalBytesRead();
+        }
+        if (out == null) return null;
+        out.writeRawBytes(packet, cursor, offset + size - cursor);
+        out.flush();
+        return bytes.toByteArray();
+    }
 
     private byte[] getUnpPackage(byte[] b) {
         if (b == null) {

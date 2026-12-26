@@ -2,6 +2,7 @@ package me.yxp.qfun.hook.file
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import com.google.protobuf.UnknownFieldSet
 import com.tencent.qphone.base.remote.FromServiceMsg
 import com.tencent.qphone.base.remote.ToServiceMsg
 import com.tencent.qqnt.kernel.nativeinterface.MsgElement
@@ -17,15 +18,17 @@ import me.yxp.qfun.hook.base.BaseSwitchHookItem
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.hook.hookBefore
 import me.yxp.qfun.utils.json.ProtoData
+import me.yxp.qfun.utils.json.ProtoData.readLong
+import me.yxp.qfun.utils.json.ProtoData.readMessage
+import me.yxp.qfun.utils.json.ProtoData.readMessages
+import me.yxp.qfun.utils.json.ProtoData.readString
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.QQCurrentEnv
 import me.yxp.qfun.utils.reflect.callOriginal
 import me.yxp.qfun.utils.reflect.setObject
 import mqq.app.MSFServlet
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.hours
@@ -44,9 +47,6 @@ private val maxConfirmationTimeout = 5.seconds
 private val apkCounterSuffixRegex = Regex("(?i)(\\.apk)(?:\\.\\d+|\\u200B)+$")
 private val apkNameInvalidCharsRegex = Regex("[\\\\/:*?\"<>|]")
 
-private fun isApkName(name: String): Boolean =
-    name.endsWith(".apk", true) || apkCounterSuffixRegex.containsMatchIn(name)
-
 private fun normalizeApkName(name: String): String =
     apkCounterSuffixRegex.replace(name) { it.groupValues[1] }
 
@@ -64,12 +64,27 @@ object AutoRemarkApk : BaseSwitchHookItem(), SendMsgListener {
     private val replies = ConcurrentHashMap<Long, CompletableDeferred<ByteArray?>>()
 
     override fun onSend(elements: ArrayList<MsgElement>) {
-        elements.forEach { element ->
-            val fileElement = element.fileElement ?: return@forEach
-            val fileName = fileElement.fileName ?: return@forEach
-            if (!isApkName(fileName)) return@forEach
-            val displayName = resolveApkFileName(fileName, fileElement.filePath) ?: return@forEach
-            fileElement.fileName = displayName
+        for (element in elements) {
+            val file = element.fileElement ?: continue
+            val name = normalizeApkName(file.fileName ?: continue)
+            if (!name.endsWith(".apk", true)) continue
+            file.fileName = resolveApkFileName(name, file.filePath)
+        }
+    }
+
+    private fun resolveApkFileName(fallback: String, path: String?): String {
+        if (path.isNullOrEmpty()) return fallback
+        return try {
+            if (!File(path).exists()) return fallback
+            val pm = HostInfo.hostContext.packageManager
+            val info = pm.getPackageArchiveInfo(path, PackageManager.GET_META_DATA) ?: return fallback
+            val app = info.applicationInfo ?: return fallback
+            app.sourceDir = path
+            app.publicSourceDir = path
+            val name = app.loadLabel(pm).toString().replace(apkNameInvalidCharsRegex, "").trim()
+            if (name.isEmpty()) fallback else "${name}_${info.versionName ?: "未知版本"}.APK"
+        } catch (_: RuntimeException) {
+            fallback
         }
     }
 
@@ -82,10 +97,14 @@ object AutoRemarkApk : BaseSwitchHookItem(), SendMsgListener {
         sendToMsf.hookBefore(this) { param ->
             val msg = param.args[1] as? ToServiceMsg ?: return@hookBefore
             when (msg.serviceCmd) {
-                CMD_GROUP_FILE_RENAME -> patchRenameRequest(msg)
+                CMD_GROUP_FILE_RENAME -> {
+                    val buf = msg.wupBuffer ?: return@hookBefore
+                    val patched = ProtoData.rewriteStrings(buf, ::normalizeApkName, intArrayOf(4, 6))
+                    if (patched != null) msg.setObject("wupBuffer", patched)
+                }
                 CMD_GROUP_FILE_UPLOAD_FINISH -> {
                     if (tasks.isEmpty()) return@hookBefore
-                    val pending = pendingUploads(msg.wupBuffer ?: return@hookBefore)
+                    val pending = findPendingUploads(msg.wupBuffer ?: return@hookBefore)
                     if (pending.isEmpty()) return@hookBefore
                     val servlet = param.thisObject
                     val intent = param.args[0]
@@ -93,7 +112,7 @@ object AutoRemarkApk : BaseSwitchHookItem(), SendMsgListener {
                     ModuleScope.launch(start = CoroutineStart.UNDISPATCHED) {
                         try {
                             withTimeoutOrNull(timeout.coerceAtMost(maxConfirmationTimeout)) {
-                                pending.forEach { it.ready.await() }
+                                pending.forEach { it.preparationDone.await() }
                             }
                         } finally {
                             sendToMsf.callOriginal(servlet, intent, msg)
@@ -106,7 +125,7 @@ object AutoRemarkApk : BaseSwitchHookItem(), SendMsgListener {
         sendToMsf.hookAfter(this) { param ->
             val msg = param.args[1] as? ToServiceMsg ?: return@hookAfter
             if (msg.serviceCmd == CMD_GROUP_FILE_UPLOAD_INIT && param.throwable == null) {
-                handleGroupUploadInitRequest(msg.appSeq, msg.wupBuffer ?: return@hookAfter)
+                onUploadInitRequest(msg.appSeq, msg.wupBuffer ?: return@hookAfter)
             }
         }
 
@@ -114,8 +133,14 @@ object AutoRemarkApk : BaseSwitchHookItem(), SendMsgListener {
         receive.hookBefore(this) { param ->
             val msg = param.args[0] as? FromServiceMsg ?: return@hookBefore
             when (msg.serviceCmd) {
-                CMD_C2C_FILE_FINISH -> handleC2cFileFinish(msg, msg.wupBuffer ?: return@hookBefore)
-                CMD_GROUP_FILE_UPLOAD_INIT -> handleGroupUploadInitResponse(responseSequence.invoke(msg) as Int, msg.wupBuffer)
+                CMD_C2C_FILE_FINISH -> {
+                    val patched = ProtoData.rewriteStrings(
+                        msg.wupBuffer ?: return@hookBefore, ::normalizeApkName,
+                        intArrayOf(4, 10, 40, 1, 5), intArrayOf(4, 10, 30, 7)
+                    )
+                    if (patched != null) msg.setObject("wupBuffer", patched)
+                }
+                CMD_GROUP_FILE_UPLOAD_INIT -> onUploadInitResponse(responseSequence.invoke(msg) as Int, msg.wupBuffer)
                 CMD_GROUP_FILE_UPLOAD_FINISH -> onUploadFinishResponse(msg.wupBuffer ?: return@hookBefore)
             }
         }
@@ -131,113 +156,88 @@ object AutoRemarkApk : BaseSwitchHookItem(), SendMsgListener {
         }
     }
 
-    private fun patchRenameRequest(msg: ToServiceMsg) {
-        val buf = msg.wupBuffer ?: return
-        val start = lengthPrefixSize(buf)
-        val patched = WireProto.patchStringAtPath(buf.copyOfRange(start, buf.size), listOf(4, 6)) ?: return
-        msg.setObject("wupBuffer", withLengthPrefix(start, patched))
+    private fun oidbBody(packet: ByteArray): UnknownFieldSet? {
+        val root = ProtoData.readPacket(packet) ?: return null
+        if (!isSuccess(root, 3)) return null
+        return readMessage(root, 4)
     }
 
-    private fun handleC2cFileFinish(msg: FromServiceMsg, buf: ByteArray) {
-        val bodyStart = lengthPrefixSize(buf)
-        val body = buf.copyOfRange(bodyStart, buf.size)
-        val patched = WireProto.patchC2cFileNames(body) ?: return
-        msg.setObject("wupBuffer", withLengthPrefix(bodyStart, patched))
+    private fun uploadFeeds(packet: ByteArray): UnknownFieldSet? {
+        val body = oidbBody(packet) ?: return null
+        return readMessage(body, 5) ?: readMessage(body, 4)
     }
 
-    private fun handleGroupUploadInitRequest(sequence: Int, buf: ByteArray) {
-        val wrapper = WireProto.body(buf) ?: return
-        val reqNode = WireProto.child(buf, wrapper, 1) ?: return
-        val name = WireProto.text(buf, reqNode, 6) ?: return
-        if (!isApkName(name)) return
-        val cleanName = normalizeApkName(name)
-        val groupCode = WireProto.readFieldVarint(buf, reqNode, 1)?.takeIf { it > 0 } ?: return
-        val appId = WireProto.readFieldVarint(buf, reqNode, 2)?.toInt() ?: 3
-        val busId = WireProto.readFieldVarint(buf, reqNode, 3)?.toInt() ?: 104
-        val folder = WireProto.text(buf, reqNode, 5)?.ifBlank { "/" } ?: "/"
-        val target = GroupUploadTarget(groupCode, appId, busId, cleanName, folder, QQCurrentEnv.currentUin)
+    private fun isSuccess(response: UnknownFieldSet, resultField: Int = 1) =
+        (readLong(response, resultField) ?: 0L) == 0L
+
+    private fun onUploadInitRequest(sequence: Int, packet: ByteArray) {
+        val body = oidbBody(packet) ?: return
+        val request = readMessage(body, 1) ?: return
+        val name = normalizeApkName(readString(request, 6) ?: return)
+        if (!name.endsWith(".apk", true)) return
+        val target = GroupUploadTarget(
+            groupCode = readLong(request, 1)?.takeIf { it > 0 } ?: return,
+            appId = readLong(request, 2)?.toInt() ?: 3,
+            busId = readLong(request, 3)?.toInt() ?: 104,
+            fileName = name,
+            folder = readString(request, 5).orEmpty().ifBlank { "/" },
+            account = QQCurrentEnv.currentUin
+        )
         pendingInitTargets[sequence] = target
         ModuleScope.launchDelayed(2.minutes.inWholeMilliseconds) { pendingInitTargets.remove(sequence, target) }
     }
 
-    private fun handleGroupUploadInitResponse(sequence: Int, buf: ByteArray?) {
+    private fun onUploadInitResponse(sequence: Int, packet: ByteArray?) {
         val target = pendingInitTargets.remove(sequence) ?: return
-        val rspNode = WireProto.response(buf ?: return) ?: return
-        val fileId = WireProto.text(buf, rspNode, 7)?.trimStart('/') ?: return
+        val body = oidbBody(packet ?: return) ?: return
+        val response = readMessage(body, 1) ?: return
+        if (!isSuccess(response)) return
+        val fileId = readString(response, 7)?.trimStart('/') ?: return
         if (fileId.isEmpty()) return
-        val busId = WireProto.readFieldVarint(buf, rspNode, 6)?.toInt() ?: target.busId
+        val busId = readLong(response, 6)?.toInt() ?: target.busId
         val task = GroupFileTask(fileId, target.copy(busId = busId))
-        if (!task.enabled() || tasks.putIfAbsent(fileId, task) != null) return
+        if (!task.isActive() || tasks.putIfAbsent(fileId, task) != null) return
         ModuleScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                task.prepare()
-                withTimeoutOrNull(2.hours) { task.finished.await() } ?: return@launch
-                task.verifyAfterFinish()
+                task.renameBeforeSubmit()
+                if (withTimeoutOrNull(2.hours) { task.uploadFinished.await() } == true) {
+                    withTimeoutOrNull(maxConfirmationTimeout) { task.verifyAndRepair() }
+                }
             } finally {
                 tasks.remove(fileId, task)
             }
         }
     }
 
-    private fun pendingUploads(buf: ByteArray): List<GroupFileTask> {
-        val feeds = WireProto.feeds(buf) ?: return emptyList()
-        val groupCode = WireProto.readFieldVarint(buf, feeds, 1) ?: return emptyList()
-        val appId = WireProto.readFieldVarint(buf, feeds, 2)?.toInt() ?: 3
-        return WireProto.children(buf, feeds, 3).mapNotNull { item ->
-            val id = WireProto.text(buf, item, 2)?.trimStart('/') ?: return@mapNotNull null
+    private fun findPendingUploads(packet: ByteArray): List<GroupFileTask> {
+        val feeds = uploadFeeds(packet) ?: return emptyList()
+        val groupCode = readLong(feeds, 1) ?: return emptyList()
+        val appId = readLong(feeds, 2)?.toInt() ?: 3
+        return readMessages(feeds, 3).mapNotNull { item ->
+            val id = readString(item, 2)?.trimStart('/') ?: return@mapNotNull null
             val task = tasks[id] ?: return@mapNotNull null
-            val busId = WireProto.readFieldVarint(buf, item, 1)?.toInt() ?: 104
+            val busId = readLong(item, 1)?.toInt() ?: 104
             val target = task.target
             task.takeIf {
                 target.groupCode == groupCode && target.appId == appId && target.busId == busId &&
-                    !task.ready.isCompleted && task.enabled()
+                    !task.preparationDone.isCompleted && task.isActive()
             }
         }
     }
 
-    private fun onUploadFinishResponse(buf: ByteArray) {
+    private fun onUploadFinishResponse(packet: ByteArray) {
         if (tasks.isEmpty()) return
-        val feeds = WireProto.feeds(buf) ?: return
-        if (!WireProto.success(buf, feeds)) return
-        for (item in WireProto.children(buf, feeds, 4)) {
-            if (!WireProto.success(buf, item)) continue
-            val id = WireProto.text(buf, item, 3)?.trimStart('/') ?: continue
-            tasks[id]?.finished?.complete(Unit)
-        }
-    }
-
-    private fun resolveApkFileName(fallbackName: String, filePath: String?): String? {
-        var parsedName: String? = null
-        if (!filePath.isNullOrEmpty() && File(filePath).exists()) {
-            val pm = HostInfo.hostContext.packageManager
-            val packageInfo = pm.getPackageArchiveInfo(filePath, PackageManager.GET_META_DATA)
-            packageInfo?.applicationInfo?.let { appInfo ->
-                appInfo.sourceDir = filePath
-                appInfo.publicSourceDir = filePath
-                val appName = appInfo.loadLabel(pm).toString()
-                val versionName = packageInfo.versionName ?: "未知版本"
-                val safeAppName = appName.replace(apkNameInvalidCharsRegex, "").trim()
-                if (safeAppName.isNotEmpty()) parsedName = "${safeAppName}_${versionName}.APK"
+        val feeds = uploadFeeds(packet) ?: return
+        val batchSucceeded = isSuccess(feeds)
+        for (item in readMessages(feeds, 4)) {
+            val id = readString(item, 3)?.trimStart('/') ?: continue
+            val task = tasks[id] ?: continue
+            if (!isSuccess(item)) {
+                if (task.uploadFinished.complete(false)) tasks.remove(id, task)
+            } else if (batchSucceeded) {
+                task.uploadFinished.complete(true)
             }
         }
-        return normalizeApkName(parsedName ?: fallbackName)
-    }
-
-    private fun lengthPrefixSize(packet: ByteArray): Int {
-        if (packet.size < 4 || packet[0] != 0.toByte()) return 0
-        return if (ByteBuffer.wrap(packet, 0, 4).int == packet.size) 4 else 0
-    }
-
-    private fun withLengthPrefix(bodyStart: Int, body: ByteArray): ByteArray {
-        if (bodyStart == 0) return body
-        val total = body.size + 4
-        val out = ByteArray(total)
-        out[0] = (total ushr 24).toByte()
-        out[1] = (total ushr 16).toByte()
-        out[2] = (total ushr 8).toByte()
-        out[3] = total.toByte()
-        System.arraycopy(body, 0, out, 4, body.size)
-        return out
     }
 
     private data class GroupUploadTarget(
@@ -250,54 +250,56 @@ object AutoRemarkApk : BaseSwitchHookItem(), SendMsgListener {
     )
 
     private class GroupFileTask(val fileId: String, val target: GroupUploadTarget) {
-        val ready = CompletableDeferred<Unit>()
-        val finished = CompletableDeferred<Unit>()
+        val preparationDone = CompletableDeferred<Unit>()
+        val uploadFinished = CompletableDeferred<Boolean>()
 
-        fun enabled() = AutoRemarkApk.isEnable && target.account == QQCurrentEnv.currentUin
+        fun isActive() = AutoRemarkApk.isEnable && target.account == QQCurrentEnv.currentUin
 
-        suspend fun prepare() {
+        suspend fun renameBeforeSubmit() {
             try {
-                withTimeoutOrNull(maxConfirmationTimeout) { renameAndVerify() }
+                withTimeoutOrNull(maxConfirmationTimeout) {
+                    if (renameFile()) verifyAndRepair()
+                }
             } finally {
-                ready.complete(Unit)
+                preparationDone.complete(Unit)
             }
         }
 
-        suspend fun verifyAfterFinish() {
-            withTimeoutOrNull(maxConfirmationTimeout) {
-                if (needsRename()) renameAndVerify()
-            }
+        suspend fun verifyAndRepair() {
+            val name = queryFileName() ?: return
+            if (name != target.fileName && normalizeApkName(name) == target.fileName) renameFile()
         }
 
-        private suspend fun renameAndVerify() {
-            repeat(2) {
-                val args = groupFileArgs().put("4", fileId).put("5", target.folder).put("6", target.fileName)
-                val reply = request(CMD_GROUP_FILE_RENAME, 38529, args) ?: return
-                val body = WireProto.body(reply)
-                if (body == null || !WireProto.success(reply, body)) return@repeat
-                if (!needsRename()) return
-            }
+        private suspend fun renameFile(): Boolean {
+            val args = groupFileArgs().put("4", fileId).put("5", target.folder).put("6", target.fileName)
+            val reply = sendRequest(CMD_GROUP_FILE_RENAME, 38529, args) ?: return false
+            val body = oidbBody(reply) ?: return false
+            return isSuccess(body)
         }
 
-        private suspend fun needsRename(): Boolean {
-            val name = queryName() ?: queryName() ?: return false
-            return name != target.fileName && normalizeApkName(name) == target.fileName
-        }
-
-        private suspend fun queryName(): String? {
+        private suspend fun queryFileName(): String? {
             val args = groupFileArgs().put("4", "/$fileId").put("5", 16777215)
-            val reply = request(CMD_GROUP_FILE_INFO, 1752, JSONObject().put("1", args)) ?: return null
-            val body = WireProto.response(reply) ?: return null
-            val info = WireProto.child(reply, body, 4) ?: return null
-            if (WireProto.text(reply, info, 1)?.trimStart('/') != fileId) return null
-            return WireProto.text(reply, info, 2)?.takeIf { it.isNotBlank() }
+            val request = JSONObject().put("1", args)
+            for (attempt in 1..2) {
+                val reply = sendRequest(CMD_GROUP_FILE_INFO, 1752, request) ?: continue
+                val root = ProtoData.readPacket(reply) ?: continue
+                if (!isSuccess(root, 3)) return null
+                val body = readMessage(root, 4) ?: continue
+                val response = readMessage(body, 1) ?: continue
+                if (!isSuccess(response)) return null
+                val info = readMessage(response, 4) ?: continue
+                if (readString(info, 1)?.trimStart('/') != fileId) continue
+                val name = readString(info, 2)
+                if (!name.isNullOrBlank()) return name
+            }
+            return null
         }
 
         private fun groupFileArgs() = JSONObject()
             .put("1", target.groupCode).put("2", target.appId).put("3", target.busId)
 
-        private suspend fun request(cmd: String, commandId: Int, args: JSONObject): ByteArray? {
-            if (!enabled()) return null
+        private suspend fun sendRequest(cmd: String, commandId: Int, args: JSONObject): ByteArray? {
+            if (tasks[fileId] !== this || !isActive()) return null
             val id = nextRequestId.incrementAndGet()
             val json = JSONObject().put("1", commandId).put("2", 0).put("3", 0)
                 .put("4", args).put("6", "android ${HostInfo.versionName}")
@@ -314,178 +316,6 @@ object AutoRemarkApk : BaseSwitchHookItem(), SendMsgListener {
             } finally {
                 replies.remove(id)
             }
-        }
-    }
-
-    private object WireProto {
-
-        data class Node(val fields: List<Field>)
-
-        data class Field(
-            val number: Int,
-            val wire: Int,
-            val start: Int,
-            val end: Int,
-            val valueStart: Int,
-            val valueEnd: Int
-        )
-
-        fun parseNode(buf: ByteArray, start: Int, end: Int, depth: Int): Node? {
-            if (depth > 8 || start < 0 || end > buf.size || start > end) return null
-            val fields = mutableListOf<Field>()
-            var pos = start
-            while (pos < end) {
-                val (tag, afterTag) = readVarint(buf, pos, end) ?: return null
-                val number = (tag ushr 3).toInt()
-                val wire = (tag and 7L).toInt()
-                if (number <= 0) return null
-                var valueStart = afterTag
-                val valueEnd = when (wire) {
-                    0 -> readVarint(buf, valueStart, end)?.second ?: return null
-                    1 -> valueStart + 8
-                    2 -> {
-                        val (len, afterLen) = readVarint(buf, valueStart, end) ?: return null
-                        if (len < 0 || len > end - afterLen) return null
-                        valueStart = afterLen
-                        afterLen + len.toInt()
-                    }
-                    5 -> valueStart + 4
-                    else -> return null
-                }
-                if (valueEnd > end) return null
-                fields.add(Field(number, wire, pos, valueEnd, valueStart, valueEnd))
-                pos = valueEnd
-            }
-            return Node(fields)
-        }
-
-        fun findField(node: Node, number: Int, wire: Int): Field? =
-            node.fields.firstOrNull { it.number == number && it.wire == wire }
-
-        fun readFieldVarint(buf: ByteArray, node: Node, number: Int): Long? {
-            val field = findField(node, number, 0) ?: return null
-            return readVarint(buf, field.valueStart, field.valueEnd)?.first
-        }
-
-        fun decodeText(buf: ByteArray, field: Field): String =
-            String(buf, field.valueStart, field.valueEnd - field.valueStart, Charsets.UTF_8)
-
-        fun text(buf: ByteArray, node: Node, number: Int): String? =
-            findField(node, number, 2)?.let { decodeText(buf, it) }
-
-        fun child(buf: ByteArray, node: Node, number: Int): Node? =
-            findField(node, number, 2)?.let { parseNode(buf, it.valueStart, it.valueEnd, 0) }
-
-        fun children(buf: ByteArray, node: Node, number: Int): List<Node> =
-            node.fields.mapNotNull {
-                if (it.number == number && it.wire == 2) parseNode(buf, it.valueStart, it.valueEnd, 0) else null
-            }
-
-        fun body(buf: ByteArray): Node? {
-            val root = parseNode(buf, lengthPrefixSize(buf), buf.size, 0) ?: return null
-            if ((readFieldVarint(buf, root, 3) ?: 0L) != 0L) return null
-            return child(buf, root, 4)
-        }
-
-        fun response(buf: ByteArray): Node? {
-            val wrapper = body(buf) ?: return null
-            return child(buf, wrapper, 1)?.takeIf { success(buf, it) }
-        }
-
-        fun feeds(buf: ByteArray): Node? {
-            val wrapper = body(buf) ?: return null
-            return child(buf, wrapper, 5) ?: child(buf, wrapper, 4)
-        }
-
-        fun success(buf: ByteArray, node: Node) = (readFieldVarint(buf, node, 1) ?: 0L) == 0L
-
-        fun encodeLengthDelimited(number: Int, bytes: ByteArray): ByteArray {
-            val tag = encodeVarint((number shl 3) or 2)
-            val len = encodeVarint(bytes.size)
-            val out = ByteArray(tag.size + len.size + bytes.size)
-            System.arraycopy(tag, 0, out, 0, tag.size)
-            System.arraycopy(len, 0, out, tag.size, len.size)
-            System.arraycopy(bytes, 0, out, tag.size + len.size, bytes.size)
-            return out
-        }
-
-        fun patchC2cFileNames(body: ByteArray): ByteArray? {
-            var current = patchStringAtPath(body, listOf(4, 10, 40, 1, 5)) ?: body
-            val second = patchStringAtPath(current, listOf(4, 10, 30, 7))
-            if (second != null) current = second
-            return if (current === body) null else current
-        }
-
-        fun patchStringAtPath(
-            buf: ByteArray,
-            path: List<Int>,
-            depth: Int = 0
-        ): ByteArray? {
-            val node = parseNode(buf, 0, buf.size, depth) ?: return null
-            val targetNum = path[depth]
-            val matches = node.fields.filter { it.number == targetNum && it.wire == 2 }
-            if (matches.isEmpty()) return null
-            val out = ByteArrayOutputStream()
-            var cursor = 0
-            var changed = false
-            for (field in matches) {
-                val replacement: ByteArray = if (depth == path.lastIndex) {
-                    val old = decodeText(buf, field)
-                    val fixed = normalizeApkName(old)
-                    if (fixed != old) {
-                        encodeLengthDelimited(targetNum, fixed.toByteArray(Charsets.UTF_8))
-                    } else fieldBytes(buf, field)
-                } else {
-                    val inner = patchStringAtPath(
-                        buf.copyOfRange(field.valueStart, field.valueEnd),
-                        path,
-                        depth + 1
-                    )
-                    if (inner != null) {
-                        changed = true
-                        encodeLengthDelimited(targetNum, inner)
-                    } else {
-                        fieldBytes(buf, field)
-                    }
-                }
-                out.write(buf, cursor, field.start - cursor)
-                out.write(replacement)
-                cursor = field.end
-            }
-            out.write(buf, cursor, buf.size - cursor)
-            val result = out.toByteArray()
-            return if (changed || !java.util.Arrays.equals(result, buf)) result else null
-        }
-
-        private fun fieldBytes(buf: ByteArray, field: Field): ByteArray =
-            buf.copyOfRange(field.start, field.end)
-
-        private fun encodeVarint(value: Int): ByteArray {
-            var v = value
-            val out = mutableListOf<Byte>()
-            while (true) {
-                val b = v and 0x7f
-                v = v ushr 7
-                if (v == 0) {
-                    out.add(b.toByte())
-                    break
-                }
-                out.add((b or 0x80).toByte())
-            }
-            return out.toByteArray()
-        }
-
-        private fun readVarint(buf: ByteArray, start: Int, end: Int): Pair<Long, Int>? {
-            var result = 0L
-            var shift = 0
-            var pos = start
-            while (pos < end && shift < 64) {
-                val b = buf[pos++].toInt() and 0xff
-                result = result or ((b and 0x7f).toLong() shl shift)
-                if (b and 0x80 == 0) return result to pos
-                shift += 7
-            }
-            return null
         }
     }
 }
