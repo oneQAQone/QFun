@@ -4,36 +4,17 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import me.yxp.qfun.conf.TroopTitlePalette
+import kotlinx.serialization.json.jsonPrimitive
 import me.yxp.qfun.conf.TroopTitleStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 class TroopTitleAppearanceTest {
-    private val host = """
-        {
-          "configVersion": 9999,
-          "troopMemberLevelMap": [{"rankid": 7, "rankname": "自定义"}],
-          "titleName": [{"titleId": 300, "titleName": "队长"}],
-          "titleBackgroundColor": [
-            {"titleId": 999, "start": "extra", "end": "extra"},
-            {"titleId": 300, "start": "old", "end": "old", "textColor": "old",
-             "darkStart": "old", "darkEnd": "old", "darkTextColor": "old", "future": true}
-          ],
-          "onlyLevelBackgroundColor": {"start": "old", "end": "old", "future": 1},
-          "vasTroopHonor": {"svipDay": {}},
-          "vasTitle": "animation"
-        }
-    """.trimIndent()
-
-    private fun palette(style: TroopTitleStyle) =
-        TroopTitlePalette(File("src/main/assets", style.asset).readText())
-
-    private fun String.config() = Json.parseToJsonElement(this).jsonObject
+    private fun config(style: TroopTitleStyle): JsonObject =
+        Json.parseToJsonElement(File("src/main/assets", style.asset).readText()).jsonObject
 
     @Test
     fun onlyThreePersistedStyles() {
@@ -45,44 +26,27 @@ class TroopTitleAppearanceTest {
     }
 
     @Test
-    fun mergesByRoleWithoutReplacingHostRulesOrAddingRoles() {
-        val original = host.config()
-        for (style in TroopTitleStyle.entries) {
-            val palette = palette(style)
-            val updated = palette.applyTo(host).config()
-            for (key in listOf("configVersion", "troopMemberLevelMap", "titleName")) {
-                assertEquals(original[key], updated[key])
-            }
-            val titles = updated.getValue("titleBackgroundColor").jsonArray
-            assertEquals(2, titles.size)
-            assertEquals(original.getValue("titleBackgroundColor").jsonArray.first(), titles.first())
-            assertEquals(palette.titles["300"], JsonObject(titles.last().jsonObject - "future"))
-            assertTrue("future" in titles.last().jsonObject)
-            assertTrue("future" in updated.getValue("onlyLevelBackgroundColor").jsonObject)
-            assertEquals(original["vasTitle"], updated["vasTitle"])
-            assertEquals(original["vasTroopHonor"], updated["vasTroopHonor"])
-            assertEquals(updated, palette.applyTo(updated.toString()).config())
-        }
+    fun earlyKeepsGradientAndHasNoDynamicAssets() {
+        val early = config(TroopTitleStyle.EARLY)
+        val titles = early.getValue("titleBackgroundColor").jsonArray
+        assertEquals(6, titles.size)
+        assertFalse("configVersion" in early)
+        assertFalse("vasTroopHonor" in early)
+        assertFalse("vasTitle" in early)
+        val owner = titles.first().jsonObject
+        assertTrue(owner.getValue("start").jsonPrimitive.content != owner.getValue("end").jsonPrimitive.content)
     }
 
     @Test
-    fun olderStylesDoNotInheritNewerTextOrNightColors() {
-        val modern = palette(TroopTitleStyle.MODERN).applyTo(host)
-        val middle = palette(TroopTitleStyle.MIDDLE).applyTo(modern)
-        val early = palette(TroopTitleStyle.EARLY).applyTo(middle)
-        fun owner(source: String) = source.config().getValue("titleBackgroundColor").jsonArray.last().jsonObject
-        assertFalse("textColor" in owner(modern))
-        assertTrue("darkStart" in owner(modern))
-        assertTrue("textColor" in owner(middle) && "darkTextColor" in owner(middle))
-        assertFalse("textColor" in owner(early) || "darkStart" in owner(early))
-        assertTrue(owner(early)["start"] != owner(early)["end"])
-    }
-
-    @Test
-    fun unrecognizedInputIsLeftAlone() {
-        val palette = palette(TroopTitleStyle.EARLY)
-        for (input in listOf("{}", "[]", """{"titleBackgroundColor":{}}""")) {
-            assertSame(input, palette.applyTo(input))
-        }
+    fun eachVersionCarriesItsOwnDynamicAssets() {
+        val middle = config(TroopTitleStyle.MIDDLE)
+        val modern = config(TroopTitleStyle.MODERN)
+        assertEquals(9215, middle.getValue("configVersion").jsonPrimitive.content.toInt())
+        assertEquals(9335, modern.getValue("configVersion").jsonPrimitive.content.toInt())
+        assertTrue(middle.getValue("vasTroopHonor").jsonObject.isNotEmpty())
+        assertTrue(modern.getValue("vasTroopHonor").jsonObject.isNotEmpty())
+        assertTrue(middle.getValue("vasTitle").jsonPrimitive.content.isNotBlank())
+        assertTrue(modern.getValue("vasTitle").jsonPrimitive.content.isNotBlank())
+        assertTrue(middle.getValue("vasTitle").jsonPrimitive.content != modern.getValue("vasTitle").jsonPrimitive.content)
     }
 }

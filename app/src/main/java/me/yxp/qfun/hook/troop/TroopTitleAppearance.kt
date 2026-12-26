@@ -34,7 +34,7 @@ object TroopTitleAppearance :
         parser.hookBefore(this) { param ->
             val source = param.args[0] as? String ?: return@hookBefore
             if (source.isBlank()) return@hookBefore
-            param.args[0] = config.palette.applyTo(source)
+            param.args[0] = config.rawJson
         }
     }
 
