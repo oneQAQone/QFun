@@ -4,9 +4,12 @@ import android.os.Environment
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
+import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.qq.HostInfo
-import me.yxp.qfun.utils.reflect.findField
-import me.yxp.qfun.utils.reflect.toClass
+import me.yxp.qfun.utils.reflect.clazz
+import me.yxp.qfun.utils.reflect.findMethodOrNull
+import java.io.File
+import java.lang.reflect.Method
 
 @HookItemAnnotation(
     "下载重定向",
@@ -16,18 +19,72 @@ import me.yxp.qfun.utils.reflect.toClass
 )
 object DownloadRedirect : BaseSwitchHookItem() {
 
+    private val excludedProcessSuffixes = arrayOf(":MSF", ":unity", ":mini")
+
+    private lateinit var getSDKPrivatePath: Method
+
+    private val redirectPath: String by lazy {
+        "${Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath}/${HostInfo.hostName}/"
+    }
+
+    private val defaultRecvDirs: List<String> by lazy {
+        val externalBase = HostInfo.hostContext.getExternalFilesDir(null)?.parent
+            ?: "/storage/emulated/0/Android/data/${HostInfo.packageName}"
+        val primaryName = if (HostInfo.isTIM) "TIMfile_recv" else "QQfile_recv"
+        listOf(
+            "$externalBase/Tencent/$primaryName",
+            "$externalBase/Tencent/QQfile_recv",
+            "$externalBase/Tencent/TIMfile_recv"
+        ).distinct()
+    }
+
     override val isNeedRestart: Boolean = true
 
-    private val redirectPath =
-        "${Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)}/${HostInfo.hostName}/"
+    override fun onInit(): Boolean {
+        getSDKPrivatePath = "com.tencent.mobileqq.vfs.VFSAssistantUtils".clazz
+            ?.findMethodOrNull {
+                name = "getSDKPrivatePath"
+                paramTypes(string)
+            } ?: return false
+        return super.onInit()
+    }
 
     override fun onHook() {
-        if (isEnable) {
-            "com.tencent.mobileqq.app.AppConstants".toClass
-                .findField {
-                    name = "SDCARD_FILE_SAVE_PATH"
-                }.set(null, redirectPath)
+        if (excludedProcessSuffixes.any { HostInfo.processName.endsWith(it) }) return
+
+        getSDKPrivatePath.hookAfter(this) { param ->
+            val result = param.result as? String ?: return@hookAfter
+            val matchedPrefix = defaultRecvDirs.firstOrNull { dir ->
+                result == dir || result.startsWith("$dir/")
+            } ?: return@hookAfter
+
+            val file = File(result)
+            if (file.exists() && file.isFile) return@hookAfter
+            if (!ensureRedirectDirUsable()) return@hookAfter
+
+            param.result = if (result == matchedPrefix) {
+                redirectPath.removeSuffix("/")
+            } else {
+                redirectPath + result.substring(matchedPrefix.length + 1).trimStart('/')
+            }
         }
+
+        val privateExtDataPath = "${defaultRecvDirs.first()}/"
+        "com.tencent.guild.api.msg.impl.GuildMsgApiImpl".clazz
+            ?.findMethodOrNull {
+                name = "getNTKernelExtDataPath"
+                paramCount = 0
+            }?.hookAfter(this) { param ->
+                param.result = privateExtDataPath
+            }
+    }
+
+    private fun ensureRedirectDirUsable(): Boolean {
+        if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) return false
+        val dir = File(redirectPath)
+        if (dir.exists() && dir.isFile) return false
+        if (!dir.exists() && !dir.mkdirs()) return false
+        return dir.isDirectory && dir.canWrite()
     }
 
 }
