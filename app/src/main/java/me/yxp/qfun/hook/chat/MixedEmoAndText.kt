@@ -6,6 +6,7 @@ import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ImageSpan
 import android.widget.EditText
+import com.tencent.commonsdk.util.HexUtil
 import com.tencent.input.base.mvicompat.DelegateMediator
 import com.tencent.mobileqq.aio.input.reply.InputReplyUIState
 import com.tencent.mobileqq.data.MarkFaceMessage
@@ -32,7 +33,6 @@ import me.yxp.qfun.utils.reflect.TAG
 import me.yxp.qfun.utils.reflect.findMethod
 import me.yxp.qfun.utils.reflect.instance
 import org.luckypray.dexkit.query.FindClass
-import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.base.BaseMatcher
 import java.io.File
 import java.lang.reflect.Method
@@ -50,10 +50,6 @@ object MixedEmoAndText : BaseSwitchHookItem(), DexKitTask, SendMsgListener {
 
     private lateinit var handleUIState: Method
 
-    private lateinit var converter: Any
-
-    private lateinit var convert: Method
-
     private var isReplying = false
 
     override fun onInit(): Boolean {
@@ -67,8 +63,6 @@ object MixedEmoAndText : BaseSwitchHookItem(), DexKitTask, SendMsgListener {
             returnType = void
             paramTypes(obj)
         }
-        convert = requireMethod("convert")
-        converter = convert.declaringClass.instance!!
         return super.onInit()
     }
 
@@ -146,7 +140,7 @@ object MixedEmoAndText : BaseSwitchHookItem(), DexKitTask, SendMsgListener {
         File(base).takeIf { it.isFile } ?: File("${base}_apng").takeIf { it.isFile }
 
     private fun downloadMarketFace(element: MarketFaceElement): Boolean {
-        val message = convert.invoke(converter, element) as? MarkFaceMessage ?: return false
+        val message = convertMarketFace(element)
 
         val service = runtime<IEmoticonManagerService>()
         val info = service.syncGetEmoticonInfo(message) as? PicEmoticonInfo ?: return false
@@ -155,6 +149,34 @@ object MixedEmoAndText : BaseSwitchHookItem(), DexKitTask, SendMsgListener {
         val mask = 4 or (if (em.isAPNG) 32 else 0)
 
         return runtime<IEmojiManagerService>().downloadAIOEmoticon(em, mask)
+    }
+
+    private fun convertMarketFace(element: MarketFaceElement): MarkFaceMessage {
+        val message = MarkFaceMessage()
+        message.dwMSGItemType = element.itemType
+        message.cFaceInfo = element.faceInfo
+        message.dwTabID = element.emojiPackageId
+        message.cSubType = element.subType
+        message.mediaType = element.mediaType
+        message.imageWidth = element.imageWidth
+        message.imageHeight = element.imageHeight
+        message.faceName = element.faceName
+        message.sbufID = element.emojiId?.let { HexUtil.hexStr2Bytes(it) }
+        message.sbfKey = element.key?.toByteArray(Charsets.UTF_8)
+        message.mobileparam = element.mobileParam
+        message.copywritingType = element.sourceType ?: 0
+        message.beginTime = element.startTime?.toLong() ?: 0L
+        message.endTime = element.endTime?.toLong() ?: 0L
+        message.isAPNG = element.emojiType == 2
+        message.hasIpProduct = element.hasIpProduct == 1
+        message.voicePrintItems = element.voiceItemHeightArr
+        message.copywritingContent = element.sourceName
+        message.jumpUrl = element.sourceJumpUrl
+        message.backColor = element.backColor
+        message.volumeColor = element.volumeColor
+        message.supportSize = element.supportSize
+        message.apngSupportSize = element.apngSupportSize
+        return message
     }
 
     private fun createImageSpan(localPath: String): SpannableStringBuilder? {
@@ -200,14 +222,6 @@ object MixedEmoAndText : BaseSwitchHookItem(), DexKitTask, SendMsgListener {
             searchPackages("com.tencent.mobileqq.aio.panel.emoticon")
             matcher {
                 usingStrings("[sendPicEmotion] aioContext=")
-            }
-        },
-        "convert" to FindMethod().apply {
-            searchPackages("com.tencent.qqnt.emotion")
-            matcher {
-                usingStrings("ele")
-                returnType(MarkFaceMessage::class.java)
-                paramTypes(MarketFaceElement::class.java)
             }
         }
     )
