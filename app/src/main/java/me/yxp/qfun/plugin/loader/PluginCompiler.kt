@@ -3,6 +3,7 @@ package me.yxp.qfun.plugin.loader
 import bsh.BshMethod
 import bsh.Interpreter
 import me.yxp.qfun.hook.api.MenuClickListener
+import me.yxp.qfun.hook.api.OnJoinGroupApply
 import me.yxp.qfun.hook.api.OnMenuBuild
 import me.yxp.qfun.hook.api.OnPaiYiPai
 import me.yxp.qfun.hook.api.OnReceiveMsg
@@ -111,6 +112,7 @@ class PluginCompiler(val info: PluginInfo) {
         OnTroopQuit.addListener(callback.troopQuitListener)
         OnTroopShutUp.addListener(callback.troopShutUpListener)
         OnPaiYiPai.addListener(callback.paiYiPaiListener)
+        OnJoinGroupApply.addListener(callback.joinGroupApplyListener)
         msgMenuItem.forEach { item ->
             val args = item.split(",")
             if (args.size >= 4) {
@@ -131,6 +133,7 @@ class PluginCompiler(val info: PluginInfo) {
         OnTroopQuit.removeListener(callback.troopQuitListener)
         OnTroopShutUp.removeListener(callback.troopShutUpListener)
         OnPaiYiPai.removeListener(callback.paiYiPaiListener)
+        OnJoinGroupApply.removeListener(callback.joinGroupApplyListener)
         msgMenuItem.forEach { item ->
             OnMenuBuild.listenerSet.removeIf { it.menuKey == item }
         }

@@ -21,6 +21,10 @@ public interface IKernelGroupService {
 
     void getAllMemberList(long j, boolean z, IGroupMemberListCallback iGroupMemberListCallback);
 
+    long addKernelGroupListener(IKernelGroupListener iKernelGroupListener);
+
+    void operateSysNotify(boolean z, GroupNotifyOperateMsg groupNotifyOperateMsg, IOperateCallback iOperateCallback);
+
     /*void ForceFetchGroupPartMemberNewExtInfo(long j, ArrayList<Long> arrayList, IGroupMemberNewExtInfoCallback iGroupMemberNewExtInfoCallback);
 
     void GetGroupAllMemberNewExtInfo(long j, IGroupMemberNewExtInfoCallback iGroupMemberNewExtInfoCallback);

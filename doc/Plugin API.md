@@ -259,6 +259,14 @@ list.forEach(this::log);
 #### 13. clockIn：群打卡
 - `clockIn(String 群号)`
 
+#### 14. approveJoinGroupApply：同意入群申请
+- `boolean approveJoinGroupApply(String 申请ID)`
+  - 阻塞等待操作结果，成功返回 `true`，失败（无权限、申请已处理等）返回 `false`。
+
+#### 15. rejectJoinGroupApply：拒绝入群申请
+- `boolean rejectJoinGroupApply(String 申请ID, String 拒绝理由)`
+  - `拒绝理由` 可为空字符串。
+
 ---
 
 ### 四、Cookie & Token 方法
@@ -305,6 +313,7 @@ list.forEach(this::log);
 - `void joinGroup(String 群号, String 成员QQ)`：成员入群
 - `void quitGroup(String 群号, String 成员QQ)`：成员退群
 - `void shutUpGroup(String 群号, String 成员QQ, long 时间, String 操作者QQ)`：群禁言事件
+- `void joinGroupApply(String 群号, String 申请人QQ, String 申请理由, String 申请ID)`：有人申请加群，`申请ID` 用于同意/拒绝
 
 #### 3. 交互事件
 - `void chatInterface(int 聊天类型, String PeerUin, String 名称)`：进入聊天界面

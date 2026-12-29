@@ -2,6 +2,7 @@ package me.yxp.qfun.plugin.api
 
 import bsh.BshMethod
 import me.yxp.qfun.common.ModuleScope
+import me.yxp.qfun.hook.api.JoinGroupApplyListener
 import me.yxp.qfun.hook.api.PaiYiPaiListener
 import me.yxp.qfun.utils.reflect.TAG
 import me.yxp.qfun.hook.api.ReceiveMsgListener
@@ -23,6 +24,9 @@ class PluginCallback(val compiler: PluginCompiler) {
     private val twoStringParamTypes = arrayOf<Class<*>>(String::class.java, String::class.java)
     private val shutUpParamTypes = arrayOf<Class<*>>(
         String::class.java, String::class.java, Long::class.java, String::class.java
+    )
+    private val joinGroupApplyParamTypes = arrayOf<Class<*>>(
+        String::class.java, String::class.java, String::class.java, String::class.java
     )
     private val paiYiPaiParamTypes = arrayOf<Class<*>>(
         String::class.java, Int::class.java, String::class.java
@@ -73,6 +77,12 @@ class PluginCallback(val compiler: PluginCompiler) {
     val paiYiPaiListener = PaiYiPaiListener { peerUin, chatType, opUin ->
         runOnBackground("onPaiYiPai", paiYiPaiParamTypes) {
             arrayOf(peerUin, chatType, opUin)
+        }
+    }
+
+    val joinGroupApplyListener = JoinGroupApplyListener { troopUin, applicantUin, reason, applyId ->
+        runOnBackground("joinGroupApply", joinGroupApplyParamTypes) {
+            arrayOf(troopUin, applicantUin, reason, applyId)
         }
     }
 
