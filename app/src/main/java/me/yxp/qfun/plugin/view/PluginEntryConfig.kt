@@ -1,14 +1,6 @@
 package me.yxp.qfun.plugin.view
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.core.content.edit
-import me.yxp.qfun.ui.components.atoms.DialogButton
-import me.yxp.qfun.ui.components.dialogs.BaseDialogSurface
-import me.yxp.qfun.ui.components.listitems.SwitchItem
 import me.yxp.qfun.utils.qq.QQCurrentEnv
 
 enum class PluginEntryMode(val preferenceValue: String, val title: String, val description: String) {
@@ -39,25 +31,4 @@ object PluginEntryConfig {
                 putString(KEY, value.joinToString(",") { it.preferenceValue })
             }
         }
-
-    @Composable
-    fun Content(onDismiss: () -> Unit) {
-        var selected by remember { mutableStateOf(modes) }
-        BaseDialogSurface(
-            title = "脚本入口方式",
-            bottomBar = { DialogButton("完成", onDismiss, true) }
-        ) {
-            PluginEntryMode.entries.forEach { entry ->
-                SwitchItem(
-                    title = entry.title,
-                    description = entry.description,
-                    checked = entry in selected,
-                    onCheckedChange = { checked ->
-                        selected = if (checked) selected + entry else selected - entry
-                        modes = selected
-                    }
-                )
-            }
-        }
-    }
 }

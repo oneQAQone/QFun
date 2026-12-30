@@ -38,7 +38,7 @@ class InteractiveHighlight(
     val pressProgress: Float get() = pressProgressAnimation.value
     val offset: Offset get() = positionAnimation.value - startPosition
 
-    private val shader =
+    private val shader by lazy(LazyThreadSafetyMode.NONE) {
         if (isRuntimeShaderSupported()) {
             RuntimeShader(
                 """
@@ -56,17 +56,19 @@ half4 main(float2 coord) {
         } else {
             null
         }
+    }
 
     val modifier: Modifier =
         Modifier.drawWithContent {
             val progress = pressProgressAnimation.value
             if (progress > 0f) {
-                if (shader != null) {
+                val activeShader = shader
+                if (activeShader != null) {
                     drawRect(
                         Color.White.copy(0.08f * progress),
                         blendMode = BlendMode.Plus
                     )
-                    shader.apply {
+                    activeShader.apply {
                         val position = position(size, positionAnimation.value)
                         setFloatUniform("size", size.width, size.height)
                         setColorUniform("color", Color.White.copy(0.15f * progress))
@@ -78,7 +80,7 @@ half4 main(float2 coord) {
                         )
                     }
                     drawRect(
-                        ShaderBrush(shader.asComposeShader()),
+                        ShaderBrush(activeShader.asComposeShader()),
                         blendMode = BlendMode.Plus
                     )
                 } else {

@@ -2,31 +2,13 @@ package me.yxp.qfun.hook.file
 
 import android.app.Activity
 import android.content.Intent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import me.yxp.qfun.activity.SystemFilePickActivity
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
 import me.yxp.qfun.plugin.view.PluginViewLoader
-import me.yxp.qfun.ui.components.dialogs.CenterDialogContainerNoButton
-import me.yxp.qfun.ui.core.compatibility.QFunCenterDialog
-import me.yxp.qfun.ui.core.theme.QFunTheme
+import me.yxp.qfun.ui.host.HostUiBridge
 import me.yxp.qfun.utils.dexkit.DexKitTask
 import me.yxp.qfun.utils.hook.hookReplace
 import me.yxp.qfun.utils.hook.invokeOriginal
@@ -91,24 +73,23 @@ object TimFileChooser : BaseSwitchHookItem(), DexKitTask {
     }
 
     private fun showChooser(activity: Activity, chatType: Int, peerUin: String, onNative: () -> Unit) {
-        QFunCenterDialog(activity) { dismiss ->
-            CenterDialogContainerNoButton("选择文件发送方式") {
-                SelectionList(listOf("TIM 文件选择", "系统文件浏览")) { index ->
-                    dismiss()
-                    if (index == 0) {
-                        onNative()
-                    } else {
-                        runCatching {
-                            val intent = Intent(activity, SystemFilePickActivity::class.java).apply {
-                                putExtra(SystemFilePickActivity.EXTRA_CHAT_TYPE, chatType)
-                                putExtra(SystemFilePickActivity.EXTRA_PEER_UIN, peerUin)
-                            }
-                            activity.startActivity(intent)
-                        }.onFailure { LogUtils.e(this, it) }
+        HostUiBridge.showSingleChoice(
+            context = activity,
+            title = "选择文件发送方式",
+            options = listOf("TIM 文件选择", "系统文件浏览")
+        ) { index ->
+            if (index == 0) {
+                onNative()
+            } else {
+                runCatching {
+                    val intent = Intent(activity, SystemFilePickActivity::class.java).apply {
+                        putExtra(SystemFilePickActivity.EXTRA_CHAT_TYPE, chatType)
+                        putExtra(SystemFilePickActivity.EXTRA_PEER_UIN, peerUin)
                     }
-                }
+                    activity.startActivity(intent)
+                }.onFailure { LogUtils.e(this, it) }
             }
-        }.show()
+        }
     }
 
     override fun getQueryMap(): Map<String, BaseMatcher> = mapOf(
@@ -125,29 +106,4 @@ object TimFileChooser : BaseSwitchHookItem(), DexKitTask {
             }
         }
     )
-}
-
-@Composable
-private fun SelectionList(items: List<String>, onItemClick: (Int) -> Unit) {
-    val colors = QFunTheme.colors
-    LazyColumn(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = 300.dp)
-    ) {
-        itemsIndexed(items) { index, item ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.background)
-                    .clickable { onItemClick(index) }
-                    .padding(20.dp, 16.dp),
-                Alignment.Center
-            ) {
-                Text(item, fontSize = 16.sp, color = colors.textPrimary)
-            }
-        }
-    }
 }

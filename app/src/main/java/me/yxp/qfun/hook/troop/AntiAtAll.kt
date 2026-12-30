@@ -1,13 +1,12 @@
 package me.yxp.qfun.hook.troop
 
-import androidx.compose.runtime.Composable
 import com.tencent.qqnt.kernel.nativeinterface.RecentContactInfo
 import com.tencent.qqnt.notification.NotificationFacade
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.TroopSetConfig
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.TroopSelectorPage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.dexkit.DexKitTask
 import me.yxp.qfun.utils.hook.hookReplace
 import me.yxp.qfun.utils.hook.invokeOriginal
@@ -29,6 +28,7 @@ import java.net.URI
 object AntiAtAll : BaseClickableHookItem<TroopSetConfig>(TroopSetConfig.serializer()), DexKitTask {
 
     override val defaultConfig: TroopSetConfig = TroopSetConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 
     private lateinit var atAll: Method
     private lateinit var troopToDo: Method
@@ -72,16 +72,6 @@ object AntiAtAll : BaseClickableHookItem<TroopSetConfig>(TroopSetConfig.serializ
             }
             return@hookReplace null
         }
-    }
-
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        TroopSelectorPage(
-            title = "选择白名单群聊",
-            currentConfig = config,
-            onSave = ::updateConfig,
-            onDismiss = onDismiss
-        )
     }
 
     override fun getQueryMap(): Map<String, BaseMatcher> = mapOf(

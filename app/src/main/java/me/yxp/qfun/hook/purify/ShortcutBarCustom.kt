@@ -2,13 +2,12 @@ package me.yxp.qfun.hook.purify
 
 import android.annotation.SuppressLint
 import android.widget.ImageView
-import androidx.compose.runtime.Composable
 import com.tencent.qqnt.aio.shortcutbar.PanelIconLinearLayout
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.ShortcutConfig
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.ShortcutBarPage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.reflect.findMethod
@@ -22,6 +21,7 @@ import java.lang.reflect.Method
 object ShortcutBarCustom : BaseClickableHookItem<ShortcutConfig>(ShortcutConfig.serializer()) {
 
     override val defaultConfig = ShortcutConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.SHEET
 
     private lateinit var bindView: Method
 
@@ -65,10 +65,5 @@ object ShortcutBarCustom : BaseClickableHookItem<ShortcutConfig>(ShortcutConfig.
         view.setImageResource(resId)
         view.contentDescription = "红包"
         view.tag = 1004
-    }
-
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        ShortcutBarPage(config, ::updateConfig, onDismiss)
     }
 }

@@ -9,7 +9,8 @@ import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
 import me.yxp.qfun.loader.hookapi.Chain
-import me.yxp.qfun.ui.core.compatibility.QFunBottomDialog
+import me.yxp.qfun.ui.host.HostUiBridge
+import me.yxp.qfun.ui.host.TroopManagementParams
 import me.yxp.qfun.utils.dexkit.DexKitTask
 import me.yxp.qfun.utils.hook.hookReplace
 import me.yxp.qfun.utils.hook.invokeOriginal
@@ -66,105 +67,31 @@ object SimpleTroopManagement : BaseSwitchHookItem(), DexKitTask {
         val memberUin = msgRecord.senderUin.toString()
         val nick = msgRecord.sendMemberName.ifEmpty { msgRecord.sendNickName }
 
-        fun dismissAndRun(dismiss: () -> Unit, action: () -> Unit) {
-            dismiss()
-            runAction(action)
-        }
-
-        QFunBottomDialog(activity) { dismiss ->
-            TroopManagementContent(
-                activity = activity,
+        HostUiBridge.showTroopManagement(
+            activity = activity,
+            params = TroopManagementParams(
                 memberUin = memberUin,
                 memberNick = nick,
                 isOwner = isOwner,
-                onEnterProfile = { dismissAndRun(dismiss) { param.invokeOriginal() } },
-                onRecall = {
-                    dismissAndRun(dismiss) {
-                        MsgTool.recallMsg(
-                            2,
-                            troopUin,
-                            msgRecord.msgId
-                        )
-                    }
-                },
-                onSetAdmin = {
-                    dismissAndRun(dismiss) {
-                        TroopTool.setGroupAdmin(
-                            troopUin,
-                            memberUin,
-                            true
-                        )
-                    }
-                },
-                onCancelAdmin = {
-                    dismissAndRun(dismiss) {
-                        TroopTool.setGroupAdmin(
-                            troopUin,
-                            memberUin,
-                            false
-                        )
-                    }
-                },
-                onSetMute = { duration ->
-                    dismissAndRun(dismiss) {
-                        TroopTool.shutUp(
-                            troopUin,
-                            memberUin,
-                            duration
-                        )
-                    }
-                },
-                onCancelMute = {
-                    dismissAndRun(dismiss) {
-                        TroopTool.shutUp(
-                            troopUin,
-                            memberUin,
-                            0
-                        )
-                    }
-                },
-                onSetTitle = { title ->
-                    dismissAndRun(dismiss) {
-                        TroopTool.setGroupMemberTitle(
-                            troopUin,
-                            memberUin,
-                            title
-                        )
-                    }
-                },
+                onEnterProfile = { runAction { param.invokeOriginal() } },
+                onRecall = { runAction { MsgTool.recallMsg(2, troopUin, msgRecord.msgId) } },
+                onSetAdmin = { runAction { TroopTool.setGroupAdmin(troopUin, memberUin, true) } },
+                onCancelAdmin = { runAction { TroopTool.setGroupAdmin(troopUin, memberUin, false) } },
+                onSetMute = { duration -> runAction { TroopTool.shutUp(troopUin, memberUin, duration) } },
+                onCancelMute = { runAction { TroopTool.shutUp(troopUin, memberUin, 0) } },
+                onSetTitle = { title -> runAction { TroopTool.setGroupMemberTitle(troopUin, memberUin, title) } },
                 onSetCard = { card ->
-                    dismissAndRun(dismiss) {
-                        TroopTool.changeMemberName(
-                            troopUin,
-                            memberUin,
-                            card
-                        )
+                    runAction {
+                        TroopTool.changeMemberName(troopUin, memberUin, card)
                         msgRecord.sendMemberName = card
                     }
                 },
-                onKick = {
-                    dismissAndRun(dismiss) {
-                        TroopTool.kickGroup(
-                            troopUin,
-                            memberUin,
-                            false
-                        )
-                    }
-                },
-                onKickBlock = {
-                    dismissAndRun(dismiss) {
-                        TroopTool.kickGroup(
-                            troopUin,
-                            memberUin,
-                            true
-                        )
-                    }
-                },
-                onMuteAll = { dismissAndRun(dismiss) { TroopTool.shutUpAll(troopUin, true) } },
-                onUnmuteAll = { dismissAndRun(dismiss) { TroopTool.shutUpAll(troopUin, false) } },
-                getCurrentCard = { nick }
+                onKick = { runAction { TroopTool.kickGroup(troopUin, memberUin, false) } },
+                onKickBlock = { runAction { TroopTool.kickGroup(troopUin, memberUin, true) } },
+                onMuteAll = { runAction { TroopTool.shutUpAll(troopUin, true) } },
+                onUnmuteAll = { runAction { TroopTool.shutUpAll(troopUin, false) } }
             )
-        }.show()
+        )
     }
 
     private fun runAction(action: () -> Unit) {

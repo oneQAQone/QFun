@@ -1,12 +1,11 @@
 package me.yxp.qfun.hook.troop
 
-import androidx.compose.runtime.Composable
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.TroopTitlePalette
 import me.yxp.qfun.conf.TroopTitleStyle
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.TroopTitleStylePage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.dexkit.DexKitTask
 import me.yxp.qfun.utils.hook.hookBefore
 import me.yxp.qfun.utils.qq.HostInfo
@@ -21,6 +20,7 @@ object TroopTitleAppearance :
 
     override val defaultConfig get() = TroopTitleStyle.MIDDLE
     override val isNeedRestart = true
+    override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 
     private lateinit var parser: Method
 
@@ -47,13 +47,9 @@ object TroopTitleAppearance :
         }
     )
 
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        TroopTitleStylePage(config, onSave = { style ->
-            if (style != config) {
-                updateConfig(style)
-                if (isEnable) Toasts.toast("群头衔外观将在重启 QQ 后生效")
-            }
-        }, onDismiss = onDismiss)
+    override fun onConfigUpdated(oldConfig: TroopTitleStyle, newConfig: TroopTitleStyle) {
+        if (newConfig != oldConfig && isEnable) {
+            Toasts.toast("群头衔外观将在重启 QQ 后生效")
+        }
     }
 }

@@ -3,14 +3,13 @@ package me.yxp.qfun.hook.chat
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.compose.runtime.Composable
 import com.tencent.qqnt.kernel.nativeinterface.MsgRecord
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.TimeConfig
 import me.yxp.qfun.hook.api.AIOViewUpdateListener
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.ShowMsgTimePage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -24,6 +23,7 @@ object ShowMsgTime : BaseClickableHookItem<TimeConfig>(TimeConfig.serializer()),
     AIOViewUpdateListener {
 
     override val defaultConfig: TimeConfig = TimeConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 
     private const val VIEW_TAG = "MsgTime"
 
@@ -55,15 +55,5 @@ object ShowMsgTime : BaseClickableHookItem<TimeConfig>(TimeConfig.serializer()),
         } catch (_: Exception) {
             "Format Error"
         }
-    }
-
-
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        ShowMsgTimePage(
-            currentConfig = config,
-            onSave = ::updateConfig,
-            onDismiss = onDismiss
-        )
     }
 }

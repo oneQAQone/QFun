@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.View
 import android.widget.ImageView
-import androidx.compose.runtime.Composable
 import androidx.core.view.isVisible
 import com.tencent.mobileqq.aio.msg.AIOMsgItem
 import com.tencent.mobileqq.aio.msglist.holder.component.msgfollow.AIOMsgFollowComponent
@@ -18,8 +17,8 @@ import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.RepeatConfig
 import me.yxp.qfun.hook.api.MenuClickListener
 import me.yxp.qfun.hook.base.BaseClickableHookItem
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.plugin.bean.MsgData
-import me.yxp.qfun.ui.pages.configs.RepeatMsgPage
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.io.FileUtils
 import me.yxp.qfun.utils.log.LogUtils
@@ -185,7 +184,12 @@ object RepeatMsg : BaseClickableHookItem<RepeatConfig>(RepeatConfig.serializer()
 
     override fun saveData() {
         val file = File("${QQCurrentEnv.currentDir}data/repeat")
-        if (FileUtils.ensureFile(file)) {
+        if (bitmap == null) {
+            try {
+                if (file.exists()) file.delete()
+            } catch (_: Exception) {
+            }
+        } else if (FileUtils.ensureFile(file)) {
             FileOutputStream(file).use {
                 bitmap?.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
@@ -193,13 +197,14 @@ object RepeatMsg : BaseClickableHookItem<RepeatConfig>(RepeatConfig.serializer()
         super.saveData()
     }
 
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        RepeatMsgPage(
-            currentConfig = config,
-            bitmap = bitmap,
-            onSave = ::updateConfig,
-            onDismiss = onDismiss
-        )
+    fun resetIcon() {
+        bitmap = null
+        val file = File("${QQCurrentEnv.currentDir}data/repeat")
+        try {
+            if (file.exists()) file.delete()
+        } catch (_: Exception) {
+        }
     }
+
+    override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 }

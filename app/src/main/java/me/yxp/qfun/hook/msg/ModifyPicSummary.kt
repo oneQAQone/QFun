@@ -1,6 +1,5 @@
 package me.yxp.qfun.hook.msg
 
-import androidx.compose.runtime.Composable
 import com.tencent.qqnt.kernel.nativeinterface.MsgElement
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
@@ -8,7 +7,7 @@ import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.conf.SummaryConfig
 import me.yxp.qfun.hook.api.SendMsgListener
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.ModifyPicSummaryPage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.json.findFirstValueByKey
 import me.yxp.qfun.utils.net.HttpUtils
 import org.json.JSONArray
@@ -23,6 +22,7 @@ object ModifyPicSummary : BaseClickableHookItem<SummaryConfig>(SummaryConfig.ser
     SendMsgListener {
 
     override val defaultConfig: SummaryConfig = SummaryConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.DIALOG
 
     private var cachedSummary: String = ""
 
@@ -79,15 +79,7 @@ object ModifyPicSummary : BaseClickableHookItem<SummaryConfig>(SummaryConfig.ser
         }
     }
 
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        ModifyPicSummaryPage(
-            currentConfig = config,
-            onSave = {
-                updateConfig(it)
-                fetchNextSummary()
-            },
-            onDismiss = onDismiss
-        )
+    override fun onConfigUpdated(oldConfig: SummaryConfig, newConfig: SummaryConfig) {
+        fetchNextSummary()
     }
 }

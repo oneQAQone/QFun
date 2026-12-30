@@ -1,12 +1,11 @@
 package me.yxp.qfun.hook.social
 
-import androidx.compose.runtime.Composable
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.conf.SparkConfig
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.AutoKeepSparkPage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.qq.MsgTool
 import me.yxp.qfun.utils.scheduler.PrecisionScheduler
 import me.yxp.qfun.utils.scheduler.ScheduledTask
@@ -20,6 +19,7 @@ import java.util.Calendar
 object AutoKeepSpark : BaseClickableHookItem<SparkConfig>(SparkConfig.serializer()) {
 
     override val defaultConfig: SparkConfig = SparkConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 
     private const val TASK_ID = "AutoKeepSpark_Task"
 
@@ -66,15 +66,7 @@ object AutoKeepSpark : BaseClickableHookItem<SparkConfig>(SparkConfig.serializer
         scheduleSend()
     }
 
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        AutoKeepSparkPage(
-            currentConfig = config,
-            onSave = {
-                updateConfig(it)
-                scheduleSend()
-            },
-            onDismiss = onDismiss
-        )
+    override fun onConfigUpdated(oldConfig: SparkConfig, newConfig: SparkConfig) {
+        scheduleSend()
     }
 }

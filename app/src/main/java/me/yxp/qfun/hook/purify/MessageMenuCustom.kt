@@ -1,12 +1,11 @@
 package me.yxp.qfun.hook.purify
 
-import androidx.compose.runtime.Composable
 import com.tencent.qqnt.aio.menu.ui.QQCustomMenuExpandableLayout
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.MenuConfig
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.MessageMenuPage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.hook.hookBefore
 import me.yxp.qfun.utils.reflect.findFieldOrNull
 import me.yxp.qfun.utils.reflect.findMethod
@@ -21,6 +20,7 @@ import java.lang.reflect.Method
 object MessageMenuCustom : BaseClickableHookItem<MenuConfig>(MenuConfig.serializer()) {
 
     override val defaultConfig = MenuConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 
     private const val MODULE_PREFIX = "[QFun]"
 
@@ -86,10 +86,4 @@ object MessageMenuCustom : BaseClickableHookItem<MenuConfig>(MenuConfig.serializ
 
         return texts.toList()
     }
-
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        MessageMenuPage(config, ::updateConfig, onDismiss)
-    }
-
 }

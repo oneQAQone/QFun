@@ -1,13 +1,12 @@
 package me.yxp.qfun.hook.purify
 
-import androidx.compose.runtime.Composable
 import com.tencent.qqnt.kernel.nativeinterface.MsgRecord
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.IceBreakWelcomeConfig
 import me.yxp.qfun.conf.OthersJoinMode
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.IceBreakWelcomePage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.hook.hookReplace
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.reflect.findMethod
@@ -23,6 +22,7 @@ import java.lang.reflect.Method
 object DisableIceBreakWelcome : BaseClickableHookItem<IceBreakWelcomeConfig>(IceBreakWelcomeConfig.serializer()) {
 
     override val defaultConfig = IceBreakWelcomeConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.SHEET
 
     private const val MIN_VERSION_CODE = 17048L
 
@@ -78,14 +78,5 @@ object DisableIceBreakWelcome : BaseClickableHookItem<IceBreakWelcomeConfig>(Ice
         cardCreator.hookReplace(this) { chain ->
             if (config.hideSelfWelcomeCard) null else chain.proceed()
         }
-    }
-
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        IceBreakWelcomePage(
-            currentConfig = config,
-            onSave = ::updateConfig,
-            onDismiss = onDismiss
-        )
     }
 }

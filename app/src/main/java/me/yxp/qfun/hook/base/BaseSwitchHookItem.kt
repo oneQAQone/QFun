@@ -14,10 +14,7 @@ import kotlin.reflect.KProperty
 abstract class BaseSwitchHookItem(private val defaultEnable: Boolean = false) : BaseHookItem() {
 
     val tag: String get() = annotation?.tag ?: "Unknown"
-    val desc: String get() {
-        val originalDesc = annotation?.desc ?: ""
-        return if (isNeedRestart) "$originalDesc，重启生效" else originalDesc
-    }
+    val desc: String get() = annotation?.desc ?: ""
     val category: String get() = annotation?.category ?: HookCategory.OTHER
 
     override var isEnable: Boolean by BooleanPreference(name, defaultEnable)
@@ -64,4 +61,4 @@ abstract class BaseSwitchHookItem(private val defaultEnable: Boolean = false) : 
 
     }
 
-}
+}

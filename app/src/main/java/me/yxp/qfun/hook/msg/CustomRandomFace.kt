@@ -1,21 +1,5 @@
 package me.yxp.qfun.hook.msg
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.tencent.qphone.base.remote.ToServiceMsg
 import com.tencent.qqnt.kernel.api.impl.MsgService
 import com.tencent.qqnt.kernel.nativeinterface.MsgElement
@@ -25,9 +9,7 @@ import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
 import me.yxp.qfun.loader.hookapi.Chain
-import me.yxp.qfun.ui.components.dialogs.CenterDialogContainerNoButton
-import me.yxp.qfun.ui.core.compatibility.QFunCenterDialog
-import me.yxp.qfun.ui.core.theme.QFunTheme
+import me.yxp.qfun.ui.host.HostUiBridge
 import me.yxp.qfun.utils.hook.hookReplace
 import me.yxp.qfun.utils.hook.invokeOriginal
 import me.yxp.qfun.utils.json.ProtoData
@@ -50,20 +32,17 @@ object CustomRandomFace : BaseSwitchHookItem() {
     private lateinit var sendMsg: Method
 
     override fun onInit(): Boolean {
-
         sendMsg = MsgService::class.java
             .findMethod {
                 name = "sendMsg"
                 paramCount = 5
             }
         return super.onInit()
-
     }
 
     @Suppress("UNCHECKED_CAST")
     override fun onHook() {
         sendMsg.hookReplace(this) { param ->
-
             val contact = param.args[1] as Contact
             val chatType = contact.chatType
             val elements = param.args[2] as ArrayList<MsgElement>
@@ -84,7 +63,6 @@ object CustomRandomFace : BaseSwitchHookItem() {
             }
 
             return@hookReplace param.invokeOriginal()
-
         }
     }
 
@@ -99,55 +77,44 @@ object CustomRandomFace : BaseSwitchHookItem() {
         ModuleScope.launchMain {
             val activity = QQCurrentEnv.activity ?: return@launchMain
 
-            QFunCenterDialog(activity) { dismiss ->
-                CenterDialogContainerNoButton(title) {
-                    SelectionList(values.toList()) { index ->
-                        Toasts.qqToast(2, "已发送: ${values[index]}")
-                        dismiss()
-                        try {
-                            if (index == 0) {
-                                param.invokeOriginal()
-                                return@SelectionList
-                            }
-                            val bytes = makeBytes(faceText, index - 1, peerUid, chatType)
-                            if (bytes.isNotEmpty()) sendBuffer(bytes)
-                            ModuleScope.launchDelayed(1000) {
-                                QQCurrentEnv.kernelMsgService?.startMsgSync()
-                            }
-                        } catch (e: Exception) {
-                            LogUtils.e(this@CustomRandomFace, e)
-                        }
-
+            HostUiBridge.showSingleChoice(
+                context = activity,
+                title = title,
+                options = values.toList()
+            ) { index ->
+                Toasts.qqToast(2, "已发送: ${values[index]}")
+                try {
+                    if (index == 0) {
+                        param.invokeOriginal()
+                        return@showSingleChoice
                     }
+                    val bytes = makeBytes(faceText, index - 1, peerUid, chatType)
+                    if (bytes.isNotEmpty()) sendBuffer(bytes)
+                    ModuleScope.launchDelayed(1000) {
+                        QQCurrentEnv.kernelMsgService?.startMsgSync()
+                    }
+                } catch (e: Exception) {
+                    LogUtils.e(this@CustomRandomFace, e)
                 }
-            }.show()
+            }
         }
     }
 
     private fun sendBuffer(bytes: ByteArray) {
-
-
         val toServiceMsg = ToServiceMsg(
             "mobileqq.service",
             QQCurrentEnv.currentUin,
             "MessageSvc.PbSendMsg"
         )
-
-
         toServiceMsg.putWupBuffer(bytes)
-
-
         toServiceMsg.addAttribute("req_pb_protocol_flag", true)
-
         QQCurrentEnv.qQAppInterface.sendToService(toServiceMsg)
-
     }
 
     private fun makeBytes(type: String, value: Int, peer: String, chatType: Int): ByteArray {
-
         val formattedPeer = if (chatType == 1) "\"$peer\"" else peer
 
-        val (v1, v2) = when(type) {
+        val (v1, v2) = when (type) {
             "/骰子" -> "33" to 358
             "/包剪锤" -> "34" to 359
             "/篮球" -> "114" to 114
@@ -197,31 +164,6 @@ object CustomRandomFace : BaseSwitchHookItem() {
         } catch (e: Exception) {
             LogUtils.e(this, e)
             ByteArray(0)
-        }
-    }
-}
-
-@Composable
-private fun SelectionList(items: List<String>, onItemClick: (Int) -> Unit) {
-    val colors = QFunTheme.colors
-    LazyColumn(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = 300.dp)
-    ) {
-        itemsIndexed(items) { index, item ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.background)
-                    .clickable { onItemClick(index) }
-                    .padding(20.dp, 16.dp),
-                Alignment.Center
-            ) {
-                Text(item, fontSize = 16.sp, color = colors.textPrimary)
-            }
         }
     }
 }
