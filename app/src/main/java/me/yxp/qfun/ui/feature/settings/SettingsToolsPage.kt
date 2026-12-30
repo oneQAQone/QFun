@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -135,10 +134,7 @@ fun SettingsToolsPage(
                 ActionRow(
                     title = "GitHub 仓库",
                     leadingContent = {
-                        QFunDrawableBadge(
-                            R.drawable.ic_logo_github,
-                            Color(0xFF24292F)
-                        )
+                        QFunDrawableBadge(R.drawable.ic_logo_github)
                     },
                     onClick = onGithubClick
                 )
@@ -146,7 +142,7 @@ fun SettingsToolsPage(
                 ActionRow(
                     title = "Telegram 频道",
                     leadingContent = {
-                        QFunDrawableBadge(R.drawable.ic_logo_telegram, Color(0xFF2AABEE))
+                        QFunDrawableBadge(R.drawable.ic_logo_telegram)
                     },
                     onClick = onTelegramClick
                 )
@@ -154,7 +150,7 @@ fun SettingsToolsPage(
                 ActionRow(
                     title = "QQ 交流群",
                     leadingContent = {
-                        QFunDrawableBadge(R.drawable.ic_logo_qq, Color(0xFF12B7F5))
+                        QFunDrawableBadge(R.drawable.ic_logo_qq)
                     },
                     onClick = onGroupClick
                 )

@@ -37,7 +37,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -363,12 +362,7 @@ private fun BackdropPreviewTile(
             text = label,
             style = QFunTheme.typography.labelSmall.copy(
                 fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                shadow = if (useDarkLabelScrim) {
-                    Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 1f), 4f)
-                } else {
-                    null
-                }
+                fontWeight = FontWeight.SemiBold
             ),
             color = labelColor,
             maxLines = 1,

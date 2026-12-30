@@ -29,9 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -71,15 +69,6 @@ fun QFunSection(
     val typography = QFunTheme.typography
     val inOverlay = LocalInGlassOverlay.current
     val textHorizontalPadding = if (inOverlay) 6.dp else 18.dp
-    val labelShadow = if (inOverlay) {
-        null
-    } else {
-        Shadow(
-            color = if (colors.isDark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.88f),
-            offset = Offset(0f, 0.5f),
-            blurRadius = if (colors.isDark) 10f else 14f
-        )
-    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (!title.isNullOrEmpty() || trailingHeader != null) {
@@ -96,8 +85,7 @@ fun QFunSection(
                         style = typography.labelMedium.copy(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.2.sp,
-                            shadow = labelShadow
+                            letterSpacing = 0.2.sp
                         ),
                         color = if (inOverlay) colors.textSecondary else colors.textPrimary.copy(alpha = 0.80f)
                     )
@@ -123,7 +111,7 @@ fun QFunSection(
         if (!footer.isNullOrEmpty()) {
             Text(
                 text = footer,
-                style = typography.bodySmall.copy(shadow = labelShadow),
+                style = typography.bodySmall,
                 color = colors.textSecondary,
                 modifier = Modifier.padding(start = textHorizontalPadding, top = 8.dp, end = textHorizontalPadding)
             )

@@ -53,12 +53,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -389,18 +387,12 @@ fun QFunTextField(
             if (hasLabel) {
                 val labelSize = lerp(15f, 11.5f, floatProgress).sp
                 val labelLineH = lerp(20f, 14f, floatProgress).sp
-                val labelShadow = if (isDark && isFloated) {
-                    Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 0.5f), 4f)
-                } else {
-                    null
-                }
                 Text(
                     text = label.orEmpty(),
                     style = typography.bodyLarge.copy(
                         fontSize = labelSize,
                         lineHeight = labelLineH,
-                        fontWeight = if (isFloated) FontWeight.SemiBold else FontWeight.Normal,
-                        shadow = labelShadow
+                        fontWeight = if (isFloated) FontWeight.SemiBold else FontWeight.Normal
                     ),
                     color = labelColor,
                     maxLines = 1,

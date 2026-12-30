@@ -36,7 +36,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -66,11 +65,6 @@ fun QFunEmptyState(
 ) {
     val colors = QFunTheme.colors
     val typography = QFunTheme.typography
-    val liftShadow = Shadow(
-        color = if (colors.isDark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.88f),
-        offset = Offset(0f, 0.5f),
-        blurRadius = if (colors.isDark) 10f else 14f
-    )
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -113,7 +107,7 @@ fun QFunEmptyState(
         }
         Text(
             text = message,
-            style = typography.titleSmall.copy(shadow = liftShadow),
+            style = typography.titleSmall,
             color = colors.textPrimary,
             textAlign = TextAlign.Center
         )

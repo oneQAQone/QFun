@@ -54,9 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -490,11 +488,6 @@ fun QFunLargeTitleHeader(
     val clamped = collapseProgress.coerceIn(0f, 1f)
     val fade = (1f - clamped * 1.45f).coerceIn(0f, 1f)
     val scale = 1f - clamped * 0.12f
-    val titleShadow = Shadow(
-        color = if (colors.isDark) Color.Black.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.72f),
-        offset = Offset(0f, 1.5f),
-        blurRadius = 8f
-    )
 
     Column(
         modifier = modifier
@@ -513,7 +506,7 @@ fun QFunLargeTitleHeader(
         ) {
             Text(
                 text = title,
-                style = typography.displayLarge.copy(shadow = titleShadow),
+                style = typography.displayLarge,
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -524,8 +517,7 @@ fun QFunLargeTitleHeader(
                     text = badgeText,
                     style = typography.titleSmall.copy(
                         fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                        shadow = titleShadow
+                        fontFeatureSettings = "tnum"
                     ),
                     color = colors.textSecondary,
                     maxLines = 1,
@@ -537,7 +529,7 @@ fun QFunLargeTitleHeader(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = typography.bodySmall.copy(shadow = titleShadow),
+                style = typography.bodySmall,
                 color = colors.textSecondary
             )
         }

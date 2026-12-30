@@ -51,7 +51,7 @@
 - **无水波纹反馈**：`ui/` 下禁用 Material `ripple(...)`。点击统一传 `indication = null`，卡片/按钮/胶囊用 `Modifier.qfunSpatialPress(shape = ...)`，列表行用 `Modifier.qfunRowGleam()`；普通点击调 `QFunHaptics.tick`，错误或危险确认调 `QFunHaptics.confirm`。
 - **浮层防双层玻璃**：`QFunDialogSurface` 与 `QFunSheetSurface` 会提供 `LocalInGlassOverlay provides true`，其中的 `QFunCard`、`QFunSection`、`QFunMultiSelectorBody` 自动退化为轻量内凹容器；不要在浮层内再手动套 `GlassTier.Panel` / `Overlay`。
 - **顶栏与搜索**：页面统一使用 `QFunLargeTitleScaffold` + `QFunLargeTitleHeader` + `rememberCollapseProgress`；不要给悬浮玻璃控件包一层会裁切外阴影的 `expandHorizontally` / `shrinkHorizontally`。
-- **行状态微标与图标**：`GroupedFeatureRow` 通过 `isAvailable` 与 `isNeedRestart` 渲染独立微标（`不可用` / `需重启`），不拼在描述末尾。图标使用 `24dp` 单色矢量 XML，分类与工具入口使用 `QFunSquircleBadge` / `QFunDrawableBadge`。
+- **行状态微标与图标**：`GroupedFeatureRow` 通过 `isAvailable` 与 `isNeedRestart` 渲染独立微标（`不可用` / `需重启`），不拼在描述末尾。UI 图标统一采用 `24dp` 极简单色线性矢量 XML（`1.85–2.0` 圆头描边、纯白着色通道，由 `QFunTheme.colors` 实时适配亮/暗模式）；分类与工具入口使用中性单色微透玻璃徽章 `QFunSquircleBadge` / `QFunDrawableBadge`（仅在明确状态语义时传 `tint`），宿主悬浮球图标 `ic_float_ball.xml` 保持独立原样。
 
 ---
 
