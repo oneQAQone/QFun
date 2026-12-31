@@ -17,9 +17,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -36,8 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.yxp.qfun.R
 import me.yxp.qfun.ui.designsystem.components.chrome.QFunEmptyState
@@ -52,6 +57,7 @@ import me.yxp.qfun.ui.designsystem.components.primitives.QFunTone
 import me.yxp.qfun.ui.designsystem.theme.QFunMotion
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.utils.ui.HighlightUtils
+import me.yxp.qfun.utils.ui.sanitizeDisplayName
 
 @Composable
 internal fun LocalPluginTab(
@@ -118,7 +124,7 @@ internal fun LocalPluginTab(
             } else {
                 items(items = plugins, key = { it.id }) { plugin ->
                     val hName = HighlightUtils.highlightText(
-                        plugin.name,
+                        sanitizeDisplayName(plugin.name),
                         searchQuery,
                         colors.accent,
                         colors.textPrimary
@@ -172,6 +178,7 @@ fun LocalPluginCard(
 ) {
     val colors = QFunTheme.colors
     val typography = QFunTheme.typography
+    val maxCardHeight = (LocalConfiguration.current.screenHeightDp * 0.4f).dp
     var isExpanded by remember { mutableStateOf(initialExpanded) }
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 90f else 0f,
@@ -180,7 +187,7 @@ fun LocalPluginCard(
     )
 
     QFunCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().heightIn(max = maxCardHeight),
         shape = QFunTheme.shapes.cardLarge,
         onClick = { isExpanded = !isExpanded }
     ) {
@@ -193,7 +200,9 @@ fun LocalPluginCard(
                     Text(
                         text = highlightedName,
                         style = typography.titleMedium,
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -252,7 +261,11 @@ fun LocalPluginCard(
                 ) + fadeIn(QFunMotion.standardTween()),
                 exit = shrinkVertically(QFunMotion.fastTween()) + fadeOut(QFunMotion.fastTween())
             ) {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Spacer(modifier = Modifier.height(12.dp))
                     QFunDivider()
                     Spacer(modifier = Modifier.height(12.dp))

@@ -49,6 +49,7 @@ import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.ui.designsystem.theme.qfunRowGleam
 import me.yxp.qfun.ui.host.PluginMenuActionUi
 import me.yxp.qfun.ui.host.PluginMenuBlockUi
+import me.yxp.qfun.utils.ui.sanitizeDisplayName
 import kotlin.math.roundToInt
 
 @Composable
@@ -132,7 +133,7 @@ internal fun PluginMenuSheetContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = block.name,
+                                    text = sanitizeDisplayName(block.name),
                                     style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = colors.textPrimary,
                                     maxLines = 1,
@@ -282,7 +283,7 @@ private fun PluginSortList(
                     }
                 }
                 Text(
-                    text = block.name,
+                    text = sanitizeDisplayName(block.name),
                     modifier = Modifier.padding(end = 16.dp),
                     color = colors.textPrimary,
                     style = QFunTheme.typography.titleSmall,
