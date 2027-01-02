@@ -12,21 +12,26 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,11 +43,17 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isOutOfBounds
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.createBitmap
@@ -163,13 +174,14 @@ private class GlassSampler {
 }
 
 @Composable
-fun LiquidGlassTabBarContent(
-    tabTags: List<String>,
+internal fun LiquidGlassTabBarContent(
+    tabs: List<NativeGlassTab>,
     currentTag: String,
     badgeTexts: Map<Int, String>,
     pageRootView: View,
-    onTabSelected: (index: Int, tag: String) -> Unit,
-    onTabDoubleTap: (index: Int) -> Unit,
+    onTabSelected: (Int) -> Unit,
+    onTabClick: (Int) -> Unit,
+    onTapCancelled: () -> Unit,
     onTabBadgeBounds: (index: Int, bounds: RectF) -> Unit
 ) {
     val isDark = ThemeUtil.isInNightMode(QQCurrentEnv.qQAppInterface)
@@ -179,8 +191,6 @@ fun LiquidGlassTabBarContent(
 
     val sampler = remember { GlassSampler() }
     var redrawTrigger by remember { mutableIntStateOf(0) }
-    val doubleTapTimeout = remember { ViewConfiguration.getDoubleTapTimeout().toLong() }
-    val lastTapAt = remember(tabTags.size) { LongArray(tabTags.size) }
 
     val rootLoc = remember { IntArray(2) }
     val capsuleLoc = remember { IntArray(4) }
@@ -203,7 +213,8 @@ fun LiquidGlassTabBarContent(
         }
     }
 
-    DisposableEffect(pageRootView) {
+    val icons = remember(tabs) { tabs.filter { it.icon != null } }
+    DisposableEffect(pageRootView, icons) {
         val scrollListener = ViewTreeObserver.OnScrollChangedListener { sampler.markDirty() }
         val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { sampler.markDirty() }
 
@@ -213,6 +224,7 @@ fun LiquidGlassTabBarContent(
                 sampler.deactivate()
                 return@OnPreDrawListener true
             }
+            icons.forEach { it.refreshIcon() }
             if (sampler.needsRefresh(SystemClock.uptimeMillis())) {
                 val w = capsuleLoc[2] - capsuleLoc[0]
                 val h = capsuleLoc[3] - capsuleLoc[1]
@@ -325,81 +337,123 @@ fun LiquidGlassTabBarContent(
                 }
         )
 
-        val selectedIndex = tabTags.indexOf(currentTag).coerceAtLeast(0)
-        val tabCount = tabTags.size.coerceAtLeast(1)
-        val contentColor =
-            if (isDark) Color.White.copy(alpha = 0.85f) else Color(0xFF1D1D1F).copy(alpha = 0.85f)
+        val selectedIndex = tabs.indexOfFirst { it.tag == currentTag }.coerceAtLeast(0)
+        val contentColor = (if (isDark) Color.White else Color(0xFF1D1D1F)).copy(alpha = 0.85f)
 
-        LiquidBottomTabs(
-            selectedTabIndex = { selectedIndex },
-            onTabSelected = { index ->
-                if (index in tabTags.indices) {
-                    onTabSelected(index, tabTags[index])
-                }
-            },
-            backdrop = baseBackdrop,
-            tabsCount = tabCount
-        ) {
-            tabTags.forEachIndexed { index, tag ->
-                LiquidBottomTab(
-                    onClick = {
-                        val now = SystemClock.uptimeMillis()
-                        val elapsed = if (index in lastTapAt.indices) now - lastTapAt[index] else -1L
-                        val isDoubleTap = elapsed in 60L..doubleTapTimeout
-                        if (index in lastTapAt.indices) {
-                            lastTapAt[index] = if (isDoubleTap) 0L else now
+        key(tabs) {
+            LiquidBottomTabs(
+                selectedTabIndex = { selectedIndex },
+                onTabSelected = onTabSelected,
+                onSelectedTabClick = onTabClick,
+                onTapCancelled = onTapCancelled,
+                backdrop = baseBackdrop,
+                tabsCount = tabs.size,
+                tintBackdropContent = icons.isEmpty()
+            ) { isBackdrop ->
+                tabs.forEachIndexed { index, tab ->
+                    LiquidBottomTab(
+                        onClick = { onTabClick(index) },
+                        modifier = Modifier
+                            .semantics { selected = index == selectedIndex }
+                            .cancelMovedTaps(onTapCancelled)
+                    ) {
+                        val labelColor = if (tab.icon != null && tab.label != null) {
+                            Color(tab.label.currentTextColor)
+                        } else {
+                            contentColor
                         }
-                        if (index in tabTags.indices) {
-                            onTabSelected(index, tabTags[index])
-                        }
-                        if (isDoubleTap) {
-                            onTabDoubleTap(index)
-                        }
-                    }
-                ) {
-                    val badgeText = badgeTexts[index]
-                    val title = tabNameMap[tag] ?: tag.substringAfterLast('.')
-
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = title,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = contentColor
-                        )
-
-                        if (!badgeText.isNullOrEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 8.dp, y = (-7.5).dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(contentColor.copy(alpha = 0.12f))
-                                    .border(
-                                        0.75.dp,
-                                        contentColor.copy(alpha = 0.55f),
-                                        RoundedCornerShape(50)
-                                    )
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                                    .onGloballyPositioned { coordinates ->
-                                        val bounds = coordinates.boundsInWindow()
-                                        onTabBadgeBounds(
-                                            index,
-                                            RectF(bounds.left, bounds.top, bounds.right, bounds.bottom)
-                                        )
-                                    }
-                            ) {
-                                Text(
-                                    text = badgeText,
-                                    color = contentColor,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                        TabContent(tab, badgeTexts[index], labelColor) { bounds ->
+                            if (!isBackdrop) onTabBadgeBounds(index, bounds)
                         }
                     }
                 }
             }
         }
     }
+}
+
+private fun Modifier.cancelMovedTaps(onCancelled: () -> Unit) = pointerInput(onCancelled) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.singleOrNull()
+            if (change == null || change.id != down.id || change.isConsumed ||
+                (change.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                change.isOutOfBounds(size, extendedTouchPadding) ||
+                change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+            ) {
+                event.changes.forEach { it.consume() }
+                onCancelled()
+                break
+            }
+        } while (change.pressed)
+    }
+}
+
+@Composable
+private fun TabContent(
+    tab: NativeGlassTab,
+    badgeText: String?,
+    color: Color,
+    onBadgeBounds: (RectF) -> Unit
+) {
+    val icon = tab.icon
+    Box(contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (icon != null) NativeTabIcon(tab)
+            Text(
+                text = tab.label?.text?.toString() ?: tabNameMap[tab.tag] ?: tab.tag.substringAfterLast('.'),
+                fontSize = if (icon == null) 15.sp else 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!badgeText.isNullOrEmpty()) {
+            val shape = RoundedCornerShape(50)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 8.dp, y = if (icon == null) (-7.5).dp else (-4).dp)
+                    .wrapContentSize(unbounded = true)
+                    .onGloballyPositioned { coordinates ->
+                        val bounds = coordinates.boundsInWindow()
+                        onBadgeBounds(RectF(bounds.left, bounds.top, bounds.right, bounds.bottom))
+                    }
+                    .clip(shape)
+                    .background(color.copy(alpha = 0.12f))
+                    .border(0.75.dp, color.copy(alpha = 0.55f), shape)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = badgeText,
+                    color = color,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NativeTabIcon(tab: NativeGlassTab) {
+    Spacer(
+        Modifier.size(26.dp).drawWithContent {
+            val icon = tab.drawableIcon ?: return@drawWithContent
+            val height = icon.height - icon.paddingTop - icon.paddingBottom
+            val extent = minOf(icon.width.toFloat(), height.toFloat(), 29.dp.toPx())
+            if (extent <= 0f) return@drawWithContent
+            val scale = size.height / extent
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.withScale(scale, scale) {
+                    translate((extent - icon.width) / 2f, -icon.paddingTop.toFloat())
+                    icon.draw(this)
+                }
+            }
+        }
+    )
 }

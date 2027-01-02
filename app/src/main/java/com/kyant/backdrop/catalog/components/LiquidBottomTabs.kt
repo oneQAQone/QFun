@@ -1,10 +1,3 @@
-/*
- * 基于官方 kyant backdrop catalog 示例修改，针对 QQ 宿主环境的差异与适配：
- * 1. snapshotFlow 异步监听选中项在 QQ 宿主下响应延迟，改为直接读取 selectedTabIndex() 同步驱动。
- * 2. DrawerFrame 会拦截底部导航栏右滑手势，拖拽开始时禁止父级拦截，保证滑块可自由滑动。
- * 3. 手势抬手与子组件 onClick 同时触发会导致单击被识别为双击（如单击误回顶部），通过 dragStartIndex 区分纯点击与真实拖拽。
- * 4. QQ 动态开启/关闭频道等 Tab 时数量会变化，给 remember 与 LaunchedEffect 增加 tabsCount 监听防止滑块越界。
- */
 package com.kyant.backdrop.catalog.components
 
 import androidx.compose.animation.core.Animatable
@@ -17,16 +10,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -38,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -48,6 +42,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.catalog.utils.DampedDragAnimation
+import com.kyant.backdrop.catalog.utils.DampedDragAnimation.GestureEnd
 import com.kyant.backdrop.catalog.utils.InteractiveHighlight
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -69,8 +64,12 @@ fun LiquidBottomTabs(
     tabsCount: Int,
     modifier: Modifier = Modifier,
     isDarkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable RowScope.() -> Unit
+    onSelectedTabClick: ((Int) -> Unit)? = null,
+    onTapCancelled: () -> Unit = {},
+    tintBackdropContent: Boolean = true,
+    content: @Composable RowScope.(isBackdrop: Boolean) -> Unit
 ) {
+    if (tabsCount <= 0) return
     val isLightTheme = !isDarkTheme
     val accentColor =
         if (isLightTheme) Color(0xFF0088FF)
@@ -89,9 +88,10 @@ fun LiquidBottomTabs(
         val tabWidth = with(density) {
             (constraints.maxWidth.toFloat() - 8f.dp.toPx()) / tabsCount
         }
+        if (tabWidth <= 0f) return@BoxWithConstraints
 
-        val offsetAnimation = remember { Animatable(0f) }
-        val panelOffset by remember(density) {
+        val offsetAnimation = remember(tabsCount, tabWidth) { Animatable(0f) }
+        val panelOffset by remember(density, offsetAnimation) {
             derivedStateOf {
                 val fraction = (offsetAnimation.value / constraints.maxWidth).fastCoerceIn(-1f, 1f)
                 with(density) {
@@ -101,70 +101,64 @@ fun LiquidBottomTabs(
         }
 
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-        // 拖拽时禁止父级拦截，见文件头说明 2
         val view = LocalView.current
         val animationScope = rememberCoroutineScope()
+        val selectedIndex by rememberUpdatedState(selectedTabIndex().coerceIn(0, tabsCount - 1))
+        val selectTab by rememberUpdatedState(onTabSelected)
+        val clickSelectedTab by rememberUpdatedState(onSelectedTabClick)
+        val cancelTap by rememberUpdatedState(onTapCancelled)
 
-        // 直接读取选中项，见文件头说明 1
-        val targetIndex = selectedTabIndex().coerceIn(0, tabsCount - 1)
-        var currentIndex by remember {
-            mutableIntStateOf(targetIndex)
-        }
-        // 记录本次拖拽起始索引，见文件头说明 3
-        var dragStartIndex by remember {
-            mutableIntStateOf(targetIndex)
-        }
+        val dampedDragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr, view) {
+            var startIndex = selectedIndex
+            var dragOffset = 0f
+            val step = if (isLtr) tabWidth else -tabWidth
+            fun dragTarget() = (startIndex + dragOffset / step).fastCoerceIn(0f, (tabsCount - 1).toFloat())
 
-        val dampedDragAnimation = remember(animationScope, tabsCount) {
             DampedDragAnimation(
                 animationScope = animationScope,
-                initialValue = targetIndex.toFloat(),
+                initialValue = selectedIndex.toFloat(),
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
                 pressedScale = 78f / 56f,
-                // 禁止父级拦截，防止 DrawerFrame 抢右滑
                 onDragStarted = {
-                    dragStartIndex = value.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
+                    startIndex = selectedIndex
+                    dragOffset = 0f
                     view.parent?.requestDisallowInterceptTouchEvent(true)
                 },
-                onDragStopped = {
-                    val target = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                    currentIndex = target
-                    animateToValue(target.toFloat())
-                    // 只有当用户真正把滑块拖到别的 Tab 时才切换；纯点击交给 item onClick（见文件头说明 3）
-                    if (target != dragStartIndex) {
-                        onTabSelected(target)
-                    }
-                    animationScope.launch {
-                        offsetAnimation.animateTo(
-                            0f,
-                            spring(1f, 300f, 0.5f)
-                        )
+                onDragStopped = { end ->
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (end == GestureEnd.Tap && startIndex == selectedIndex) {
+                        clickSelectedTab?.invoke(startIndex)
+                    } else {
+                        cancelTap()
+                        val target = if (end == GestureEnd.Drag && startIndex == selectedIndex) {
+                            dragTarget().fastRoundToInt()
+                        } else {
+                            selectedIndex
+                        }
+                        settleAt(target.toFloat())
+                        animationScope.launch {
+                            offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
+                        }
+                        if (target != selectedIndex) selectTab(target)
                     }
                 },
                 onDrag = { _, dragAmount ->
-                    updateValue(
-                        (targetValue + dragAmount.x / tabWidth * if (isLtr) 1f else -1f)
-                            .fastCoerceIn(0f, (tabsCount - 1).toFloat())
-                    )
-                    animationScope.launch {
-                        offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
-                    }
+                    dragOffset += dragAmount.x
+                    updateValue(dragTarget())
+                    animationScope.launch { offsetAnimation.snapTo(dragOffset) }
                 }
             )
         }
 
-        // 外部选中项变化时同步滑块；Tab 数量变化时也复位滑块范围，防止滑出界外（见文件头说明 4）
-        LaunchedEffect(targetIndex, tabsCount) {
-            val newIndex = targetIndex.coerceIn(0, tabsCount - 1)
-            if (currentIndex != newIndex) {
-                currentIndex = newIndex
-                dampedDragAnimation.animateToValue(newIndex.toFloat())
+        LaunchedEffect(selectedIndex, dampedDragAnimation) {
+            if (dampedDragAnimation.targetValue != selectedIndex.toFloat()) {
+                dampedDragAnimation.animateToValue(selectedIndex.toFloat())
             }
         }
 
-        val interactiveHighlight = remember(animationScope, tabsCount) {
+        val interactiveHighlight = remember(dampedDragAnimation) {
             InteractiveHighlight(
                 animationScope = animationScope,
                 position = { size, _ ->
@@ -203,7 +197,7 @@ fun LiquidBottomTabs(
                 .fillMaxWidth()
                 .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            content = content
+            content = { content(false) }
         )
 
         CompositionLocalProvider(
@@ -241,22 +235,22 @@ fun LiquidBottomTabs(
                     .height(56.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp)
-                    .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
+                    .graphicsLayer(colorFilter = if (tintBackdropContent) ColorFilter.tint(accentColor) else null),
                 verticalAlignment = Alignment.CenterVertically,
-                content = content
+                content = { content(true) }
             )
         }
 
         Box(
             Modifier
                 .padding(horizontal = 4.dp)
-                .graphicsLayer {
-                    translationX =
-                        if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
-                        else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
-                }
-                .then(interactiveHighlight.gestureModifier)
+                .offset { IntOffset((selectedIndex * tabWidth).fastRoundToInt(), 0) }
                 .then(dampedDragAnimation.modifier)
+                .then(interactiveHighlight.gestureModifier)
+                .graphicsLayer {
+                    val delta = (dampedDragAnimation.value - selectedIndex) * tabWidth
+                    translationX = (if (isLtr) delta else -delta) + panelOffset
+                }
                 .drawBackdrop(
                     backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
                     shape = { Capsule() },

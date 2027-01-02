@@ -2,19 +2,21 @@ package me.yxp.qfun.hook.ui
 
 import android.graphics.RectF
 import android.os.SystemClock
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.ancestors
 import androidx.core.view.children
+import androidx.core.view.descendants
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -42,13 +44,12 @@ import me.yxp.qfun.utils.reflect.getObjectOrNull
 import me.yxp.qfun.utils.reflect.toClass
 import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.base.BaseMatcher
-import java.util.Collections
-import java.util.IdentityHashMap
 import java.lang.reflect.Method
+import kotlin.math.roundToInt
 
 @HookItemAnnotation(
     "液态玻璃导航栏",
-    "用 Compose 液态玻璃导航栏替换 QQ 原生底部导航栏",
+    "将 QQ 底栏改为悬浮的玻璃胶囊",
     HookCategory.UI
 )
 object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
@@ -59,18 +60,16 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
 
     private const val BADGE_NUM_RED = 2
     private const val BADGE_TEXT_RED = 4
-    private const val CONVERSATION_TAG = "com.tencent.mobileqq.activity.home.Conversation"
 
     private var lifecycleOwner: SplashLifecycleOwner? = null
     private var nativeTabLayout: QQTabLayout? = null
-    private val tabTags = mutableStateListOf<String>()
+    private var tabs by mutableStateOf<List<NativeGlassTab>>(emptyList())
+    private var lastTappedTab: NativeGlassTab? = null
+    private var lastTapTime = 0L
     private val currentTabTag = mutableStateOf("")
     private val tabBadgeTexts = mutableStateMapOf<Int, String>()
     private val tabBadgeBounds = HashMap<Int, RectF>()
-    private val managedTabLayouts: MutableSet<QQTabLayout> =
-        Collections.newSetFromMap(IdentityHashMap())
-    private val watchedBadges: MutableSet<View> =
-        Collections.newSetFromMap(IdentityHashMap())
+    private val badgeLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scheduleAlign() }
     private var alignScheduled = false
 
     private val lifecycleEvents = mapOf(
@@ -129,11 +128,7 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
 
                 when (event) {
                     Lifecycle.Event.ON_CREATE -> {
-                        nativeTabLayout = null
-                        tabTags.clear()
-                        tabBadgeTexts.clear()
-                        clearGeometry()
-                        currentTabTag.value = ""
+                        resetOverlayState()
                         lifecycleOwner = SplashLifecycleOwner(activity).also {
                             it.handle(Lifecycle.Event.ON_CREATE)
                         }
@@ -142,10 +137,6 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
                     Lifecycle.Event.ON_DESTROY -> {
                         lifecycleOwner?.handle(Lifecycle.Event.ON_DESTROY)
                         lifecycleOwner = null
-                        nativeTabLayout = null
-                        tabTags.clear()
-                        tabBadgeTexts.clear()
-                        clearGeometry()
                         resetOverlayState()
                     }
 
@@ -161,14 +152,8 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
             val owner = lifecycleOwner ?: return@hookAfter
 
             val tabLayout = tabFrameLayout.getObjectByType<QQTabLayout>()
-            nativeTabLayout = tabLayout
-
             val dragFrameLayout = tabLayout.parent as ViewGroup
             val pageRootView = tabFrameLayout.parent.parent as ViewGroup
-
-            dragFrameLayout.children
-                .filterIsInstance<QQBlurViewWrapper>()
-                .forEach { hideView(it) }
 
             val viewPagerAdapter = tabFrameLayout.getObjectByType(
                 $$"androidx.recyclerview.widget.RecyclerView$Adapter".toClass
@@ -178,12 +163,13 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
             val tags = tabSpecList.mapNotNull { it.callMethod("getTag") as? String }
             if (tags.isEmpty()) return@hookAfter
 
-            tabTags.clear()
-            tabTags.addAll(tags)
-            tabBadgeTexts.clear()
-            clearGeometry()
-
-            currentTabTag.value = tabLayout.currentTabTag
+            val strip = tabLayout.getChildAt(0) as? ViewGroup ?: return@hookAfter
+            if (strip.childCount != tags.size) return@hookAfter
+            dragFrameLayout.children.filterIsInstance<QQBlurViewWrapper>().forEach(::hideView)
+            resetOverlayState()
+            nativeTabLayout = tabLayout
+            tabs = tags.mapIndexed { index, tag -> NativeGlassTab(tag, strip.getChildAt(index)) }
+            currentTabTag.value = tabLayout.currentTabTag.orEmpty()
 
             prepareNativeTabOverlay(tabLayout)
             ensureComposeView(dragFrameLayout, owner, pageRootView)
@@ -195,6 +181,7 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
     private fun hookTabChanged() {
         onTabChangedMethod.hookAfter(this) { param ->
             currentTabTag.value = param.args[0] as String
+            lastTappedTab = null
         }
     }
 
@@ -207,16 +194,17 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
     }
 
     private fun syncBadge(badge: QUIBadge) {
-        val index = badge.findTabIndex() ?: return
+        val index = tabs.indexOfFirst { it.badge === badge }
+        if (index < 0) return
         if (!badge.isVisible) {
             tabBadgeTexts.remove(index)
             tabBadgeBounds.remove(index)
             scheduleAlign()
             return
         }
-        when (badge.getObjectOrNull("mViewType") as Int) {
+        when (badge.getObjectOrNull("mViewType")) {
             BADGE_NUM_RED -> {
-                val num = badge.getObjectOrNull("mNum") as Int
+                val num = badge.getObjectOrNull("mNum") as? Int ?: 0
                 if (num > 0) tabBadgeTexts[index] = num.toString() else tabBadgeTexts.remove(index)
             }
             BADGE_TEXT_RED -> tabBadgeTexts[index] = badge.getObjectOrNull("mText") as? String ?: ""
@@ -237,7 +225,7 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
                     paramTypes(MotionEvent::class.java)
                     returnType = Boolean::class.javaPrimitiveType
                 }?.hookBefore(this) { param ->
-                    if (param.thisObject in managedTabLayouts) param.result = false
+                    if (param.thisObject === nativeTabLayout) param.result = false
                 }
             }
             type = current.superclass
@@ -245,7 +233,6 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
     }
 
     private fun prepareNativeTabOverlay(tabLayout: QQTabLayout) {
-        managedTabLayouts += tabLayout
         tabLayout.alpha = 0f
         tabLayout.pivotX = 0f
         tabLayout.pivotY = 0f
@@ -257,93 +244,77 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
         tabLayout.isFocusable = false
         tabLayout.isFocusableInTouchMode = false
 
-        val allViews = ArrayList<View>()
-        collectViews(tabLayout, allViews)
-        val badgeAncestors: MutableSet<View> = Collections.newSetFromMap(IdentityHashMap())
-        allViews.filterIsInstance<QUIBadge>().forEach { badge ->
-            var parent = badge.parent
-            while (parent is View) {
-                badgeAncestors += parent
-                if (parent === tabLayout) break
-                parent = parent.parent
+        val visible = mutableSetOf<View>()
+        tabs.forEach { tab ->
+            listOfNotNull(tab.badge, tab.icon).forEach { child ->
+                visible += child
+                child.ancestors.takeWhile { it !== tabLayout }.filterIsInstance<View>().forEach { visible += it }
             }
-            if (watchedBadges.add(badge)) {
-                badge.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scheduleAlign() }
+            val badge = tab.badge ?: return@forEach
+            tab.tabView.translationX = 0f
+            tab.tabView.translationY = 0f
+            badge.addOnLayoutChangeListener(badgeLayoutListener)
+            if (badge.isVisible) syncBadge(badge)
+            val target = badge.parent as? View ?: return@forEach
+            if (target !== tab.tabView && !target.hasOnClickListeners()) {
+                target.setOnClickListener { view ->
+                    val index = tabs.indexOfFirst { it.badge?.parent === view }
+                    if (index >= 0 && !tabs[index].tabView.performClick()) selectTab(index)
+                }
             }
         }
-        allViews.forEach { view ->
-            if (view === tabLayout || view is QUIBadge) return@forEach
+        tabLayout.descendants.forEach { view ->
+            if (view is QUIBadge) return@forEach
             view.isClickable = false
             view.isLongClickable = false
             view.isFocusable = false
             view.isFocusableInTouchMode = false
-            if (view !in badgeAncestors) view.visibility = View.INVISIBLE
+            if (view !in visible && view.isVisible) view.visibility = View.INVISIBLE
         }
-
-        val tabStrip = tabLayout.getChildAt(0) as? ViewGroup ?: return
-        tabStrip.children.forEachIndexed { index, tabView ->
-            val badge = findFirstBadge(tabView) ?: return@forEachIndexed
-            val clickTarget = badge.parent as? View ?: return@forEachIndexed
-            if (!clickTarget.hasOnClickListeners()) {
-                clickTarget.setOnClickListener { selectTab(index) }
-            }
-            clickTarget.isClickable = false
-        }
-        if (tabLayout.isLaidOut) scheduleAlign()
     }
 
     private fun hookTabIconTouch() {
-        val iconClass = runCatching {
-            "com.tencent.mobileqq.widget.TabDragAnimationView".toClass
-        }.getOrNull() ?: return
+        val iconClass = NativeGlassTab.iconClass ?: return
         iconClass.findMethodOrNull {
             name = "onTouchEvent"
             paramTypes(MotionEvent::class.java)
             returnType = Boolean::class.javaPrimitiveType
         }?.hookBefore(this) { param ->
             val view = param.thisObject as? View ?: return@hookBefore
-            var parent = view.parent
-            while (parent is View) {
-                if (managedTabLayouts.any { it === parent }) {
-                    param.result = false
-                    return@hookBefore
-                }
-                parent = parent.parent
-            }
+            if (view.ancestors.any { it === nativeTabLayout }) param.result = false
         }
     }
 
-    private fun clearGeometry() {
+    private fun resetOverlayState() {
+        tabs.forEach { it.badge?.removeOnLayoutChangeListener(badgeLayoutListener) }
+        nativeTabLayout = null
+        tabs = emptyList()
+        currentTabTag.value = ""
+        lastTappedTab = null
+        tabBadgeTexts.clear()
         tabBadgeBounds.clear()
         alignScheduled = false
     }
 
-    private fun resetOverlayState() {
-        managedTabLayouts.clear()
-        watchedBadges.clear()
-    }
-
-    private fun collectViews(view: View, out: MutableList<View>) {
-        out += view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) collectViews(view.getChildAt(index), out)
-        }
-    }
-
-    private fun findFirstBadge(view: View): QUIBadge? {
-        if (view is QUIBadge) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                findFirstBadge(view.getChildAt(index))?.let { return it }
-            }
-        }
-        return null
-    }
-
     private fun selectTab(index: Int) {
-        val tag = tabTags.getOrNull(index) ?: return
-        currentTabTag.value = tag
+        if (index !in tabs.indices) return
+        lastTappedTab = null
         nativeTabLayout?.setCurrentTab(index)
+    }
+
+    private fun clickTab(index: Int) {
+        val tab = tabs.getOrNull(index) ?: return
+        val wasSelected = tab.tag == currentTabTag.value
+        val now = SystemClock.uptimeMillis()
+        val repeated = wasSelected && lastTappedTab === tab &&
+            now - lastTapTime in 60L..ViewConfiguration.getDoubleTapTimeout().toLong()
+        lastTappedTab = null
+        if (repeated && dispatchDoubleTap(tab, now)) return
+        if (!tab.performClick()) selectTab(index)
+        if (wasSelected && tabs.getOrNull(index) === tab) {
+            lastTappedTab = tab
+            lastTapTime = now
+        }
     }
 
     private fun scheduleAlign() {
@@ -351,6 +322,7 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
         val tabLayout = nativeTabLayout ?: return
         alignScheduled = true
         tabLayout.post {
+            if (nativeTabLayout !== tabLayout) return@post
             alignScheduled = false
             alignNativeTabLayout()
         }
@@ -359,70 +331,33 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
     private fun alignNativeTabLayout() {
         val tabLayout = nativeTabLayout ?: return
         if (!tabLayout.isLaidOut) return
-        val count = tabTags.size
-        if (count <= 0) return
-        val tabStrip = tabLayout.getChildAt(0) as? ViewGroup ?: return
-        if (tabStrip.childCount < count) return
-
-        val anchorIndex = tabTags.indexOf(CONVERSATION_TAG).takeIf { it >= 0 } ?: 0
-        val anchorBadge = tabBadgeBounds[anchorIndex] ?: return
-        val composeCenterX = (anchorBadge.left + anchorBadge.right) / 2f
-        val composeCenterY = (anchorBadge.top + anchorBadge.bottom) / 2f
-        val previousTranslationX = tabLayout.translationX
-        val previousTranslationY = tabLayout.translationY
+        val location = IntArray(2)
         var aligned = false
-        try {
-            tabLayout.translationX = 0f
-            tabLayout.translationY = 0f
-
-            val layoutLocation = IntArray(2)
-            tabLayout.getLocationInWindow(layoutLocation)
-            val viewLocation = IntArray(2)
-            val anchorTab = tabStrip.getChildAt(anchorIndex)
-            if (anchorTab.width <= 0) return
-            anchorTab.getLocationInWindow(viewLocation)
-
-            val badge = findFirstBadge(tabStrip.getChildAt(anchorIndex)) ?: return
-            if (badge.width <= 0 || badge.height <= 0) return
-            badge.getLocationInWindow(viewLocation)
-            val nativeBadgeCenterX = viewLocation[0] - layoutLocation[0] + badge.width / 2f
-            val nativeBadgeCenterY = viewLocation[1] - layoutLocation[1] + badge.height / 2f
-
-            val translationX = composeCenterX - layoutLocation[0] - nativeBadgeCenterX
-            val translationY = composeCenterY - layoutLocation[1] - nativeBadgeCenterY
-
-            tabLayout.translationX = translationX
-            tabLayout.translationY = translationY
-            aligned = true
-        } finally {
-            if (!aligned) {
-                tabLayout.translationX = previousTranslationX
-                tabLayout.translationY = previousTranslationY
+        tabs.forEachIndexed { index, tab ->
+            val bounds = tabBadgeBounds[index] ?: return@forEachIndexed
+            val badge = tab.badge ?: return@forEachIndexed
+            if (!badge.isVisible || badge.width == 0 || badge.height == 0) return@forEachIndexed
+            badge.getLocationInWindow(location)
+            tab.tabView.translationX += (bounds.centerX() - location[0] - badge.width / 2f).roundToInt()
+            val deltaY = (bounds.centerY() - location[1] - badge.height / 2f).roundToInt()
+            if (aligned) {
+                tab.tabView.translationY += deltaY
+            } else {
+                tabLayout.translationY += deltaY
+                aligned = true
             }
         }
     }
 
-    private fun triggerNativeDoubleTap(index: Int) {
-        val tabLayout = nativeTabLayout ?: return
-        val tabStrip = tabLayout.getChildAt(0) as? ViewGroup ?: return
-        val badge = findFirstBadge(tabStrip.getChildAt(index)) ?: return
-        val listener =
-            badge.getObjectOrNull("mOnDoubleTapListener") as? GestureDetector.OnDoubleTapListener
-                ?: return
-        val now = SystemClock.uptimeMillis()
+    private fun dispatchDoubleTap(tab: NativeGlassTab, now: Long): Boolean {
+        val listener = tab.doubleTapListener() ?: return false
         val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 0f, 0f, 0)
         try {
             listener.onDoubleTap(event)
+            return true
         } finally {
             event.recycle()
         }
-    }
-
-    private fun QUIBadge.findTabIndex(): Int? {
-        val layout = nativeTabLayout ?: return null
-        val tabStrip = layout.getChildAt(0) as? ViewGroup ?: return null
-        return tabStrip.children.indexOfFirst { tabView -> ancestors.any { it === tabView } }
-            .takeIf { it >= 0 }
     }
 
     private fun hideView(view: View) {
@@ -452,18 +387,15 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
                 LiquidGlassTabBarContent(
-                    tabTags = tabTags,
+                    tabs = tabs,
                     currentTag = currentTabTag.value,
                     badgeTexts = tabBadgeTexts,
                     pageRootView = pageRootView,
-                    onTabSelected = { index, tag ->
-                        currentTabTag.value = tag
-                        nativeTabLayout?.setCurrentTab(index)
-                    },
-                    onTabDoubleTap = { index -> triggerNativeDoubleTap(index) },
+                    onTabSelected = ::selectTab,
+                    onTabClick = ::clickTab,
+                    onTapCancelled = { lastTappedTab = null },
                     onTabBadgeBounds = { index, bounds ->
-                        val current = tabBadgeBounds[index]
-                        if (current == null || bounds.top > current.top) {
+                        if (tabBadgeBounds[index] != bounds) {
                             tabBadgeBounds[index] = bounds
                             scheduleAlign()
                         }
