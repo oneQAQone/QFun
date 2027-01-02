@@ -1,8 +1,10 @@
 package me.yxp.qfun.utils.log
 
+import me.yxp.qfun.plugin.loader.PluginCrashSource
 import me.yxp.qfun.utils.io.FileUtils
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.QQCurrentEnv
+import me.yxp.qfun.utils.reflect.ClassUtils
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -21,7 +23,6 @@ data class CrashAnalysisResult(
 object CrashReporter {
 
     private val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
-    private val moduleNameCache = mutableMapOf<String, String>()
 
     fun generateReport(t: Thread, e: Throwable): CrashAnalysisResult {
         val baseDir = try {
@@ -42,7 +43,12 @@ object CrashReporter {
         FileUtils.ensureDir(tempDir)
 
         val stackTraceStr = getStackTraceString(e)
-        val (blamedModule, analysisReport) = analyzeStackTrace(e)
+        val (blamedModule, analysisReport) = try {
+            analyzeStackTrace(t, e)
+        } catch (failure: Throwable) {
+            if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
+            CrashAttribution.Analysis("Unknown", "SourceFailure: ${failure.javaClass.name}")
+        }
 
         try {
             writeFile(tempDir, "crash_hit_flag", "1")
@@ -90,58 +96,16 @@ object CrashReporter {
         }
     }
 
-    private fun analyzeStackTrace(e: Throwable): Pair<String, String> {
-        val sbAnalysis = StringBuilder()
-        sbAnalysis.append("----Traces Analysis-----\n\n")
-
-        var blamedModule = "Unknown"
-        val stackTrace = e.stackTrace
-
-        for (element in stackTrace) {
-            val className = element.className
-            val clazz = try {
-                val ctxLoader = Thread.currentThread().contextClassLoader
-                Class.forName(className, false, ctxLoader)
-            } catch (_: ClassNotFoundException) {
-                null
-            }
-
-            val classLoader = clazz?.classLoader
-            val loaderStr = classLoader?.toString() ?: "BootClassLoader/Unknown"
-
-            sbAnalysis.append("at $className.${element.methodName}(${element.fileName}:${element.lineNumber})\n")
-            sbAnalysis.append("   Loader: $loaderStr\n")
-
-            if (blamedModule == "Unknown" && classLoader != null) {
-                if (className.startsWith("me.yxp.qfun")) {
-                    blamedModule = "QFun"
-                } else if (loaderStr.contains("/data/app/") && !loaderStr.contains(HostInfo.packageName)) {
-                    blamedModule = resolveModuleNameFromLoader(loaderStr)
-                }
-            }
+    private fun analyzeStackTrace(thread: Thread, error: Throwable): CrashAttribution.Analysis {
+        val hostLoader = try {
+            ClassUtils.hostClassLoader
+        } catch (_: IllegalStateException) {
+            null
         }
-
-        if (blamedModule == "Unknown") {
-            blamedModule = HostInfo.hostName
-        }
-
-        return Pair(blamedModule, sbAnalysis.toString())
-    }
-
-    private fun resolveModuleNameFromLoader(loaderStr: String): String {
-        val regex = Regex("/data/app/(?:~~[^/]+/)?([^/-]+)-")
-        val match = regex.find(loaderStr)
-        val packageName = match?.groupValues?.get(1)
-
-        if (packageName != null) {
-            if (moduleNameCache.containsKey(packageName)) {
-                return moduleNameCache[packageName]!!
-            }
-            val appName = getAppName(packageName)
-            moduleNameCache[packageName] = appName
-            return appName
-        }
-        return "Unknown Module"
+        return CrashAttribution(
+            ClassUtils.moduleClassLoader, hostLoader, HostInfo.hostName, HostInfo.packageName,
+            PluginCrashSource.snapshot(), ::getAppName
+        ).analyze(error, thread.contextClassLoader)
     }
 
     private fun getAppName(packageName: String): String {
@@ -186,7 +150,8 @@ object CrashReporter {
                 val text = srcFile.readText()
                 FileUtils.writeText(destFile, text)
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            error.printStackTrace()
         }
     }
 }

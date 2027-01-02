@@ -30,6 +30,7 @@ class PluginCompiler(val info: PluginInfo) {
     val registedActivitys = mutableSetOf<String>()
 
     private val api = PluginMethod(this)
+    private var crashRegistration: AutoCloseable? = null
     val callback = PluginCallback(this)
     var loader = FixClassLoader()
         private set
@@ -46,7 +47,8 @@ class PluginCompiler(val info: PluginInfo) {
         if (!scriptFile.exists()) throw IllegalStateException("main.java not found")
 
         try {
-            loader = FixClassLoader()
+            val currentLoader = FixClassLoader()
+            loader = currentLoader
             interpreter = Interpreter()
             callback.clearMethodCache()
 
@@ -56,20 +58,24 @@ class PluginCompiler(val info: PluginInfo) {
                 set("classLoader", ClassUtils.hostClassLoader)
                 set("pluginPath", info.dirPath)
                 set("pluginId", info.id)
-                setClassLoader(loader)
+                setClassLoader(currentLoader)
 
                 PluginMethod::class.java.declaredMethods
                     .filter { Modifier.isPublic(it.modifiers) }
                     .filterNot { it.name.contains("$") }
                     .forEach { nameSpace.setMethod(BshMethod(it, api)) }
 
+                val manager = classManager
+                val directory = File(info.dirPath).canonicalPath
+                crashRegistration = PluginCrashSource.register {
+                    PluginCrashSource(info.id, info.name, directory, currentLoader.pluginLoaders(), manager)
+                }
                 source(scriptFile.absolutePath)
             }
             registerCallbacks()
             info.isRunning = true
-        } catch (e: Exception) {
-            cleanup()
-            throw e
+        } finally {
+            if (!info.isRunning) cleanup()
         }
     }
 
@@ -77,18 +83,18 @@ class PluginCompiler(val info: PluginInfo) {
     fun stop(invokeCallback: Boolean = true) {
         if (!info.isRunning) return
 
-        if (invokeCallback) {
-            try {
-                callback.unLoadPlugin()
-            } catch (e: Exception) {
-                PluginError.callError(e, info)
-            }
+        try {
+            if (invokeCallback) callback.unLoadPlugin()
+        } catch (e: Exception) {
+            PluginError.callError(e, info)
+        } finally {
+            cleanup()
         }
-
-        cleanup()
     }
 
     private fun cleanup() {
+        crashRegistration?.close()
+        crashRegistration = null
         try {
             registedActivitys.forEach {
                 DynamicActivityRegistry.unregister(it)
