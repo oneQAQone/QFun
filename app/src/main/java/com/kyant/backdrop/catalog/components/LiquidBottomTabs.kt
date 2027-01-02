@@ -73,6 +73,9 @@ fun LiquidBottomTabs(
     onSelectedTabClick: ((Int) -> Unit)? = null,
     onTapCancelled: () -> Unit = {},
     tintBackdropContent: Boolean = true,
+    onCapsulePress: ((Boolean) -> Unit)? = null,
+    capsuleModifier: Modifier = Modifier,
+    capsuleContent: Backdrop? = null,
     content: @Composable RowScope.(isBackdrop: Boolean) -> Unit
 ) {
     if (tabsCount <= 0) return
@@ -113,6 +116,7 @@ fun LiquidBottomTabs(
         val selectTab by rememberUpdatedState(onTabSelected)
         val clickSelectedTab by rememberUpdatedState(onSelectedTabClick)
         val cancelTap by rememberUpdatedState(onTapCancelled)
+        val notifyPress by rememberUpdatedState(onCapsulePress)
 
         val dampedDragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr, view) {
             var startIndex = selectedIndex
@@ -130,9 +134,11 @@ fun LiquidBottomTabs(
                 onDragStarted = {
                     startIndex = selectedIndex
                     dragOffset = 0f
+                    notifyPress?.invoke(true)
                     view.parent?.requestDisallowInterceptTouchEvent(true)
                 },
                 onDragStopped = { end ->
+                    notifyPress?.invoke(false)
                     view.parent?.requestDisallowInterceptTouchEvent(false)
                     if (end == GestureEnd.Tap && startIndex == selectedIndex) {
                         clickSelectedTab?.invoke(startIndex)
@@ -248,60 +254,69 @@ fun LiquidBottomTabs(
         }
 
         Box(
-            Modifier
-                .padding(horizontal = 4.dp)
-                .offset { IntOffset((selectedIndex * tabWidth).fastRoundToInt(), 0) }
-                .then(dampedDragAnimation.modifier)
-                .then(interactiveHighlight.gestureModifier)
-                .graphicsLayer {
-                    val delta = (dampedDragAnimation.value - selectedIndex) * tabWidth
-                    translationX = (if (isLtr) delta else -delta) + panelOffset
-                }
-                .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
-                    shape = { Capsule() },
-                    effects = {
-                        val progress = dampedDragAnimation.pressProgress
-                        lens(
-                            10f.dp.toPx() * progress,
-                            14f.dp.toPx() * progress,
-                            chromaticAberration = true
-                        )
-                    },
-                    highlight = {
-                        val progress = dampedDragAnimation.pressProgress
-                        Highlight.Default.copy(alpha = progress)
-                    },
-                    shadow = {
-                        val progress = dampedDragAnimation.pressProgress
-                        Shadow(alpha = progress)
-                    },
-                    innerShadow = {
-                        val progress = dampedDragAnimation.pressProgress
-                        InnerShadow(
-                            radius = 8f.dp * progress,
-                            alpha = progress
-                        )
-                    },
-                    layerBlock = {
-                        scaleX = dampedDragAnimation.scaleX
-                        scaleY = dampedDragAnimation.scaleY
-                        val velocity = dampedDragAnimation.velocity / 10f
-                        scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                        scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                    },
-                    onDrawSurface = {
-                        val progress = dampedDragAnimation.pressProgress
-                        drawRect(
-                            if (isLightTheme) Color.Black.copy(0.1f)
-                            else Color.White.copy(0.1f),
-                            alpha = 1f - progress
-                        )
-                        drawRect(Color.Black.copy(alpha = 0.03f * progress))
+            modifier = Modifier.matchParentSize().then(capsuleModifier),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                Modifier
+                    .padding(horizontal = 4.dp)
+                    .offset { IntOffset((selectedIndex * tabWidth).fastRoundToInt(), 0) }
+                    .then(dampedDragAnimation.modifier)
+                    .then(interactiveHighlight.gestureModifier)
+                    .graphicsLayer {
+                        val delta = (dampedDragAnimation.value - selectedIndex) * tabWidth
+                        translationX = (if (isLtr) delta else -delta) + panelOffset
                     }
-                )
-                .height(56.dp)
-                .fillMaxWidth(1f / tabsCount)
-        )
+                    .drawBackdrop(
+                        backdrop = if (capsuleContent == null) {
+                            rememberCombinedBackdrop(backdrop, tabsBackdrop)
+                        } else {
+                            rememberCombinedBackdrop(backdrop, tabsBackdrop, capsuleContent)
+                        },
+                        shape = { Capsule() },
+                        effects = {
+                            val progress = dampedDragAnimation.pressProgress
+                            lens(
+                                10f.dp.toPx() * progress,
+                                14f.dp.toPx() * progress,
+                                chromaticAberration = true
+                            )
+                        },
+                        highlight = {
+                            val progress = dampedDragAnimation.pressProgress
+                            Highlight.Default.copy(alpha = progress)
+                        },
+                        shadow = {
+                            val progress = dampedDragAnimation.pressProgress
+                            Shadow(alpha = progress)
+                        },
+                        innerShadow = {
+                            val progress = dampedDragAnimation.pressProgress
+                            InnerShadow(
+                                radius = 8f.dp * progress,
+                                alpha = progress
+                            )
+                        },
+                        layerBlock = {
+                            scaleX = dampedDragAnimation.scaleX
+                            scaleY = dampedDragAnimation.scaleY
+                            val velocity = dampedDragAnimation.velocity / 10f
+                            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                        },
+                        onDrawSurface = {
+                            val progress = dampedDragAnimation.pressProgress
+                            drawRect(
+                                if (isLightTheme) Color.Black.copy(0.1f)
+                                else Color.White.copy(0.1f),
+                                alpha = 1f - progress
+                            )
+                            drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                        }
+                    )
+                    .height(56.dp)
+                    .fillMaxWidth(1f / tabsCount)
+            )
+        }
     }
 }
