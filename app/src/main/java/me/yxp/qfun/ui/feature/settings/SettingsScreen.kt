@@ -78,6 +78,7 @@ fun SettingsScreen(
     onStyleConfigChange: (UiStyleConfig) -> Unit,
     onImportConfig: () -> Unit,
     onExportConfig: () -> Unit,
+    onExportLogs: () -> Unit,
     onDexRefind: () -> Unit,
     onPickRepeatIcon: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -168,6 +169,7 @@ fun SettingsScreen(
                     onOpenUiTuning = { navigator.navigate(SettingsRoute.UiTuning) },
                     onImportConfig = onImportConfig,
                     onExportConfig = onExportConfig,
+                    onExportLogs = onExportLogs,
                     onDexRefind = onDexRefind,
                     onUpdateLogClick = viewModel::showUpdateLog,
                     onGithubClick = onGithubClick,
@@ -222,13 +224,6 @@ fun SettingsScreen(
     }
 }
 
-/**
- * Shared stateless production layout for Settings home:
- * - Large Title with enabled/total count badge
- * - Conditional restart banner (only when restart is required)
- * - Separated full-width Liquid Glass category cards
- * - Hidden click-to-pop-out search and Tools button in top bar
- */
 @Composable
 fun SettingsOverviewAndCategoriesScreen(
     categories: List<CategoryUi>,

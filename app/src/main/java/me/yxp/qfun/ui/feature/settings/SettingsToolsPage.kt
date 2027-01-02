@@ -38,10 +38,6 @@ import me.yxp.qfun.ui.designsystem.components.primitives.QFunSquircleBadge
 import me.yxp.qfun.ui.designsystem.components.templates.QFunLargeTitleScaffold
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 
-/**
- * Scalable secondary iOS screen featuring a 3-column Quick Action Bento grid, appearance gallery,
- * and community/about section—replacing cramped top-right overflow menus permanently.
- */
 @Composable
 fun SettingsToolsPage(
     themeMode: Int,
@@ -54,6 +50,7 @@ fun SettingsToolsPage(
     onOpenUiTuning: () -> Unit,
     onImportConfig: () -> Unit,
     onExportConfig: () -> Unit,
+    onExportLogs: () -> Unit,
     onDexRefind: () -> Unit,
     onUpdateLogClick: () -> Unit,
     onGithubClick: () -> Unit,
@@ -85,29 +82,21 @@ fun SettingsToolsPage(
                 collapseProgress = collapseProgress
             )
 
-            // Scalable 3-column Quick Action Bento grid
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ToolQuickBentoTile(
-                    title = "导出配置",
-                    iconRes = R.drawable.ic_file_export,
-                    onClick = onExportConfig,
-                    modifier = Modifier.weight(1f)
-                )
-                ToolQuickBentoTile(
-                    title = "导入配置",
-                    iconRes = R.drawable.ic_file_import,
-                    onClick = onImportConfig,
-                    modifier = Modifier.weight(1f)
-                )
-                ToolQuickBentoTile(
-                    title = "重建 Dex",
-                    iconRes = R.drawable.ic_dex_refresh,
-                    onClick = onDexRefind,
-                    modifier = Modifier.weight(1f)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ToolQuickBentoTile("导出配置", R.drawable.ic_file_export, onExportConfig, Modifier.weight(1f))
+                    ToolQuickBentoTile("导入配置", R.drawable.ic_file_import, onImportConfig, Modifier.weight(1f))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ToolQuickBentoTile("导出日志", R.drawable.ic_file_export, onExportLogs, Modifier.weight(1f))
+                    ToolQuickBentoTile("重建 Dex", R.drawable.ic_dex_refresh, onDexRefind, Modifier.weight(1f))
+                }
             }
 
             QFunAppearanceSection(
