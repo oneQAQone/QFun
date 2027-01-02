@@ -13,6 +13,7 @@ class FixClassLoader : ClassLoader(getSystemClassLoader()) {
         listOfNotNull(getSystemClassLoader(), ClassUtils.moduleClassLoader, ClassUtils.hostClassLoader,
             ModuleLoader::class.java.classLoader).distinct()
     )
+    private val sharedLoaderCount = loaders.size
     private val classCache = ConcurrentHashMap<String, Class<*>>()
 
     private fun loadFromLoaders(name: String): Class<*>? {
@@ -23,6 +24,7 @@ class FixClassLoader : ClassLoader(getSystemClassLoader()) {
                 if (classCache.size < 512) classCache[name] = clazz
                 return clazz
             } catch (_: Exception) {
+                continue
             }
         }
         return null
@@ -49,6 +51,7 @@ class FixClassLoader : ClassLoader(getSystemClassLoader()) {
                     urlList.add(resources.nextElement())
                 }
             } catch (_: Exception) {
+                continue
             }
         }
         return Collections.enumeration(urlList)
@@ -60,6 +63,8 @@ class FixClassLoader : ClassLoader(getSystemClassLoader()) {
     fun addClassLoader(classLoader: ClassLoader) {
         loaders.addIfAbsent(classLoader)
     }
+
+    internal fun pluginLoaders(): List<ClassLoader> = loaders.drop(sharedLoaderCount)
 
     fun clearCache() = classCache.clear()
 }
