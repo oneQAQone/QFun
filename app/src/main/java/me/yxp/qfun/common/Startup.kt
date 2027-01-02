@@ -1,11 +1,13 @@
 package me.yxp.qfun.common
 
+import android.app.Application
 import android.content.Context
 import android.util.Log
 import com.tencent.common.app.BaseApplicationImpl
 import dalvik.system.BaseDexClassLoader
 import me.yxp.qfun.BuildConfig
 import me.yxp.qfun.hook.MainHook
+import me.yxp.qfun.lifecycle.HostActivityLifecycle
 import me.yxp.qfun.lifecycle.Parasitics
 import me.yxp.qfun.loader.hookapi.HookEngineManager
 import me.yxp.qfun.loader.hookapi.Unhook
@@ -85,6 +87,8 @@ object Startup {
                 if (isInit.compareAndSet(false, true)) {
                     val hostContext = param.thisObject as Context
                     HostInfo.init(hostContext)
+                    val application = hostContext.applicationContext as Application
+                    application.registerActivityLifecycleCallbacks(HostActivityLifecycle)
                     ModuleUpdateMonitor.init(hostContext)
 
                     if (HostInfo.processName == HostInfo.packageName) {
@@ -103,7 +107,7 @@ object Startup {
                     if (DexKitCache.initCache()) {
                         MainHook.loadHook()
                     } else {
-                        DexKitFinder.doFind()
+                        DexKitFinder.findOnFirstResume()
                     }
                 }
             }

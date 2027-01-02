@@ -1,5 +1,8 @@
 package me.yxp.qfun.hook.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.Gravity
@@ -22,19 +25,21 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.tencent.mobileqq.activity.SplashActivity
-import com.tencent.mobileqq.app.BaseActivity
 import com.tencent.mobileqq.app.FrameFragment
 import com.tencent.mobileqq.quibadge.QUIBadge
 import com.tencent.mobileqq.tab.TabFrameLayout
+import com.tencent.mobileqq.vas.theme.api.ThemeUtil
 import com.tencent.mobileqq.widget.QQTabLayout
 import com.tencent.qui.quiblurview.QQBlurViewWrapper
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
+import me.yxp.qfun.lifecycle.HostActivityLifecycle
 import me.yxp.qfun.utils.dexkit.DexKitTask
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.hook.hookBefore
 import me.yxp.qfun.utils.hook.returnConstant
+import me.yxp.qfun.utils.qq.QQCurrentEnv
 import me.yxp.qfun.utils.reflect.callMethod
 import me.yxp.qfun.utils.reflect.findField
 import me.yxp.qfun.utils.reflect.findMethod
@@ -61,9 +66,11 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
     private const val BADGE_NUM_RED = 2
     private const val BADGE_TEXT_RED = 4
 
+    private val owners = mutableMapOf<SplashActivity, SplashLifecycleOwner>()
     private var lifecycleOwner: SplashLifecycleOwner? = null
     private var nativeTabLayout: QQTabLayout? = null
     private var tabs by mutableStateOf<List<NativeGlassTab>>(emptyList())
+    private var isDark by mutableStateOf(false)
     private var lastTappedTab: NativeGlassTab? = null
     private var lastTapTime = 0L
     private val currentTabTag = mutableStateOf("")
@@ -72,21 +79,10 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
     private val badgeLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scheduleAlign() }
     private var alignScheduled = false
 
-    private val lifecycleEvents = mapOf(
-        "doOnCreate" to Lifecycle.Event.ON_CREATE,
-        "doOnStart" to Lifecycle.Event.ON_START,
-        "doOnResume" to Lifecycle.Event.ON_RESUME,
-        "doOnPause" to Lifecycle.Event.ON_PAUSE,
-        "doOnStop" to Lifecycle.Event.ON_STOP,
-        "doOnDestroy" to Lifecycle.Event.ON_DESTROY,
-    )
-
     private lateinit var tabRebuildMethod: Method
     private lateinit var onTabChangedMethod: Method
     private lateinit var initTabLayoutSwitch: Method
     private lateinit var needShowTabHostDivider: Method
-
-    private val lifecycleMethods = mutableListOf<Pair<Method, Lifecycle.Event>>()
 
     override fun onInit(): Boolean {
         tabRebuildMethod = TabFrameLayout::class.java.findMethod {
@@ -96,20 +92,16 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
         onTabChangedMethod = FrameFragment::class.java
             .getDeclaredMethod("onTabChanged", String::class.java)
 
-        val baseActivityClass = BaseActivity::class.java
-        lifecycleEvents.forEach { (methodName, event) ->
-            lifecycleMethods += baseActivityClass.findMethod { name = methodName } to event
-        }
-
         needShowTabHostDivider = requireMethod("needShowTabHostDivider")
         initTabLayoutSwitch = requireMethod("initTabLayoutSwitch")
         return super.onInit()
     }
 
     override fun onHook() {
-        hookLifecycle()
+        HostActivityLifecycle.addObserver(::onActivityEvent)
         hookTabRebuild()
         hookTabChanged()
+        hookThemeChanged()
         hookQuiBadge()
         hookTabLayoutTouch()
         hookTabIconTouch()
@@ -121,35 +113,29 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
         }
     }
 
-    private fun hookLifecycle() {
-        lifecycleMethods.forEach { (hookMethod, event) ->
-            hookMethod.hookAfter(this) { param ->
-                val activity = param.thisObject as? SplashActivity ?: return@hookAfter
-
-                when (event) {
-                    Lifecycle.Event.ON_CREATE -> {
-                        resetOverlayState()
-                        lifecycleOwner = SplashLifecycleOwner(activity).also {
-                            it.handle(Lifecycle.Event.ON_CREATE)
-                        }
-                    }
-
-                    Lifecycle.Event.ON_DESTROY -> {
-                        lifecycleOwner?.handle(Lifecycle.Event.ON_DESTROY)
-                        lifecycleOwner = null
-                        resetOverlayState()
-                    }
-
-                    else -> lifecycleOwner?.handle(event)
-                }
+    private fun onActivityEvent(activity: Activity, event: Lifecycle.Event) {
+        if (activity !is SplashActivity) return
+        if (event == Lifecycle.Event.ON_CREATE && isEnable) {
+            owners[activity] = SplashLifecycleOwner()
+        }
+        val owner = owners[activity] ?: return
+        if (event == Lifecycle.Event.ON_DESTROY) {
+            owners.remove(activity)
+            if (owner === lifecycleOwner) {
+                lifecycleOwner = null
+                resetOverlayState()
             }
         }
+        owner.handle(event)
     }
 
     private fun hookTabRebuild() {
         tabRebuildMethod.hookAfter(this) { param ->
             val tabFrameLayout = param.thisObject as TabFrameLayout
-            val owner = lifecycleOwner ?: return@hookAfter
+            val activity = tabFrameLayout.context.findSplashActivity()
+                ?: tabFrameLayout.rootView.context.findSplashActivity()
+                ?: return@hookAfter
+            val owner = owners[activity] ?: return@hookAfter
 
             val tabLayout = tabFrameLayout.getObjectByType<QQTabLayout>()
             val dragFrameLayout = tabLayout.parent as ViewGroup
@@ -167,15 +153,24 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
             if (strip.childCount != tags.size) return@hookAfter
             dragFrameLayout.children.filterIsInstance<QQBlurViewWrapper>().forEach(::hideView)
             resetOverlayState()
+            lifecycleOwner = owner
             nativeTabLayout = tabLayout
             tabs = tags.mapIndexed { index, tag -> NativeGlassTab(tag, strip.getChildAt(index)) }
             currentTabTag.value = tabLayout.currentTabTag.orEmpty()
+            updateTheme()
 
             prepareNativeTabOverlay(tabLayout)
+            owner.attachTo(activity.window.decorView)
             ensureComposeView(dragFrameLayout, owner, pageRootView)
             dragFrameLayout.bringChildToFront(tabLayout)
             scheduleAlign()
         }
+    }
+
+    private tailrec fun Context.findSplashActivity(): SplashActivity? = when (this) {
+        is SplashActivity -> this
+        is ContextWrapper -> baseContext.findSplashActivity()
+        else -> null
     }
 
     private fun hookTabChanged() {
@@ -183,6 +178,18 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
             currentTabTag.value = param.args[0] as String
             lastTappedTab = null
         }
+    }
+
+    private fun hookThemeChanged() {
+        FrameFragment::class.java.findMethodOrNull {
+            name = "onPostThemeChanged"
+            paramCount = 0
+            returnType = void
+        }?.hookAfter(this) { updateTheme() }
+    }
+
+    private fun updateTheme() {
+        isDark = ThemeUtil.isInNightMode(QQCurrentEnv.qQAppInterface)
     }
 
     private fun hookQuiBadge() {
@@ -389,6 +396,7 @@ object LiquidGlassTabBar : BaseSwitchHookItem(), DexKitTask {
                 LiquidGlassTabBarContent(
                     tabs = tabs,
                     currentTag = currentTabTag.value,
+                    isDark = isDark,
                     badgeTexts = tabBadgeTexts,
                     pageRootView = pageRootView,
                     onTabSelected = ::selectTab,

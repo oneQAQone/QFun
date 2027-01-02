@@ -1,16 +1,17 @@
 package me.yxp.qfun.hook.ui
 
-import android.app.Activity
+import android.view.View
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 
-class SplashLifecycleOwner(activity: Activity) : LifecycleOwner, SavedStateRegistryOwner {
+internal class SplashLifecycleOwner : SavedStateRegistryOwner {
 
     private val registry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this).apply {
@@ -20,11 +21,9 @@ class SplashLifecycleOwner(activity: Activity) : LifecycleOwner, SavedStateRegis
     override val lifecycle: Lifecycle get() = registry
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
 
-    init {
-        activity.window.decorView.let {
-            it.setViewTreeLifecycleOwner(this)
-            it.setViewTreeSavedStateRegistryOwner(this)
-        }
+    fun attachTo(decor: View) {
+        if (decor.findViewTreeLifecycleOwner() == null) decor.setViewTreeLifecycleOwner(this)
+        if (decor.findViewTreeSavedStateRegistryOwner() == null) decor.setViewTreeSavedStateRegistryOwner(this)
     }
 
     fun handle(event: Lifecycle.Event) {

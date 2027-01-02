@@ -9,9 +9,7 @@ import com.tencent.mobileqq.qroute.QRoute
 import com.tencent.mobileqq.qroute.QRouteApi
 import com.tencent.qqnt.kernel.api.IKernelService
 import com.tencent.qqnt.kernel.api.impl.KernelServiceImpl
-import me.yxp.qfun.utils.reflect.callStaticMethod
-import me.yxp.qfun.utils.reflect.getObject
-import me.yxp.qfun.utils.reflect.toClass
+import me.yxp.qfun.lifecycle.HostActivityLifecycle
 import mqq.app.MobileQQ
 import mqq.app.api.IRuntimeService
 
@@ -29,26 +27,7 @@ object QQCurrentEnv {
         get() = MobileQQ.getMobileQQ().peekAppRuntime() as QQAppInterface
 
     val activity: Activity?
-        get() = runCatching {
-
-            val activityThreadClass = "android.app.ActivityThread".toClass
-            val activityThread = activityThreadClass.callStaticMethod("currentActivityThread")
-            val activities =
-                activityThread?.getObject("mActivities") as? Map<*, *>
-                    ?: return@runCatching null
-
-            activities.values.firstNotNullOfOrNull { record ->
-                record ?: return@firstNotNullOfOrNull null
-
-                val paused = record.getObject("paused") as Boolean
-                if (!paused) {
-                    record.getObject("activity") as Activity
-                } else {
-                    null
-                }
-            }
-        }.getOrNull()
-
+        get() = HostActivityLifecycle.currentActivity
 
     val currentDir: String
         get() = "${HostInfo.moduleDataPath}$currentUin/"

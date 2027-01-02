@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,13 +58,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withSave
 import androidx.core.graphics.withScale
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.catalog.components.LiquidBottomTab
 import com.kyant.backdrop.catalog.components.LiquidBottomTabs
-import com.tencent.mobileqq.vas.theme.api.ThemeUtil
-import me.yxp.qfun.utils.qq.QQCurrentEnv
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import android.graphics.Color as AndroidColor
@@ -177,6 +177,7 @@ private class GlassSampler {
 internal fun LiquidGlassTabBarContent(
     tabs: List<NativeGlassTab>,
     currentTag: String,
+    isDark: Boolean,
     badgeTexts: Map<Int, String>,
     pageRootView: View,
     onTabSelected: (Int) -> Unit,
@@ -184,7 +185,6 @@ internal fun LiquidGlassTabBarContent(
     onTapCancelled: () -> Unit,
     onTabBadgeBounds: (index: Int, bounds: RectF) -> Unit
 ) {
-    val isDark = ThemeUtil.isInNightMode(QQCurrentEnv.qQAppInterface)
     val baseBackdrop = rememberLayerBackdrop()
     val currentComposeView = LocalView.current
     val context = LocalContext.current
@@ -194,6 +194,11 @@ internal fun LiquidGlassTabBarContent(
 
     val rootLoc = remember { IntArray(2) }
     val capsuleLoc = remember { IntArray(4) }
+
+    LaunchedEffect(isDark) {
+        sampler.markDirty()
+        currentComposeView.postInvalidateOnAnimation()
+    }
 
     DisposableEffect(pageRootView) {
         val attachListener = object : View.OnAttachStateChangeListener {
@@ -348,6 +353,7 @@ internal fun LiquidGlassTabBarContent(
                 onTapCancelled = onTapCancelled,
                 backdrop = baseBackdrop,
                 tabsCount = tabs.size,
+                isDarkTheme = isDark,
                 tintBackdropContent = icons.isEmpty()
             ) { isBackdrop ->
                 tabs.forEachIndexed { index, tab ->
@@ -358,7 +364,7 @@ internal fun LiquidGlassTabBarContent(
                             .cancelMovedTaps(onTapCancelled)
                     ) {
                         val labelColor = if (tab.icon != null && tab.label != null) {
-                            Color(tab.label.currentTextColor)
+                            Color(tab.labelColor)
                         } else {
                             contentColor
                         }
@@ -443,15 +449,15 @@ private fun TabContent(
 private fun NativeTabIcon(tab: NativeGlassTab) {
     Spacer(
         Modifier.size(26.dp).drawWithContent {
-            val icon = tab.drawableIcon ?: return@drawWithContent
-            val height = icon.height - icon.paddingTop - icon.paddingBottom
-            val extent = minOf(icon.width.toFloat(), height.toFloat(), 29.dp.toPx())
-            if (extent <= 0f) return@drawWithContent
-            val scale = size.height / extent
+            val frame = tab.iconFrame ?: return@drawWithContent
+            val scale = minOf(size.width / frame.width, size.height / frame.height)
+            val offsetX = (size.width - frame.width * scale) / 2f - frame.left * scale
+            val offsetY = (size.height - frame.height * scale) / 2f - frame.top * scale
             drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.withScale(scale, scale) {
-                    translate((extent - icon.width) / 2f, -icon.paddingTop.toFloat())
-                    icon.draw(this)
+                canvas.nativeCanvas.withSave {
+                    translate(offsetX, offsetY)
+                    scale(scale, scale)
+                    frame.view.draw(this)
                 }
             }
         }

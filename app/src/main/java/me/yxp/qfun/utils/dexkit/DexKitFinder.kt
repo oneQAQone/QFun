@@ -2,13 +2,13 @@ package me.yxp.qfun.utils.dexkit
 
 import android.app.Activity
 import android.content.Context
-import android.os.Bundle
+import androidx.lifecycle.Lifecycle
 import com.tencent.mobileqq.activity.SplashActivity
 import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.generated.HookRegistry
+import me.yxp.qfun.lifecycle.HostActivityLifecycle
 import me.yxp.qfun.ui.host.HostUiBridge
 import me.yxp.qfun.ui.host.ProgressDialogHandle
-import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.json.MessageTool
 import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.AppRestartUtils
@@ -23,26 +23,22 @@ import java.lang.reflect.Method
 
 object DexKitFinder {
 
-    fun doFind() {
-        System.loadLibrary("dexkit")
-        showFindDialog()
+    fun findOnFirstResume() {
+        HostActivityLifecycle.addObserver(::onActivityEvent)
     }
 
-    fun doFindManually(activity: Activity) {
+    private fun onActivityEvent(activity: Activity, event: Lifecycle.Event) {
+        if (event != Lifecycle.Event.ON_RESUME || activity !is SplashActivity || activity.isFinishing) return
+        showFindDialog(activity)
+        HostActivityLifecycle.removeObserver(::onActivityEvent)
+    }
+
+    fun doFindManually(activity: Activity) = showFindDialog(activity)
+
+    private fun showFindDialog(activity: Activity) {
         System.loadLibrary("dexkit")
         val dialog = HostUiBridge.showProgress(activity, "查找方法中", "准备开始查找...")
         startFind(activity, dialog)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun showFindDialog() {
-        SplashActivity::class.java
-            .getDeclaredMethod("doOnCreate", Bundle::class.java)
-            .hookAfter {
-                val context = it.thisObject as Context
-                val dialog = HostUiBridge.showProgress(context, "查找方法中", "准备开始查找...")
-                startFind(context, dialog)
-            }
     }
 
     private fun startFind(context: Context, dialog: ProgressDialogHandle) {
